@@ -259,6 +259,11 @@ class HasuapQuickSettingsTileService : TileService() {
             val xrayPorts = xrayBridge?.portByProfileId ?: emptyMap()
 
             val includeTun = stealth.tunnelMode == TunnelMode.TUN
+            val redirectPort = if (!includeTun) {
+                HasuapVpnService.defaultRedirectPortFor(stealth.sanitizedPort)
+            } else {
+                0
+            }
             val cachedRuleSets = SingBoxConfigCompiler.findCachedRuleSets(appCtx)
             val compiled = SingBoxConfigCompiler.compile(
                 profiles = nodeList,
@@ -272,7 +277,8 @@ class HasuapQuickSettingsTileService : TileService() {
                 includeMixedInbound = true,
                 mixedListenAddress = stealth.listenAddress,
                 mixedPort = stealth.sanitizedPort,
-                xraySocksPortsByProfileId = xrayPorts
+                xraySocksPortsByProfileId = xrayPorts,
+                redirectPort = redirectPort
             )
             val fallbackCompiled = SingBoxConfigCompiler.compile(
                 profiles = nodeList,
@@ -288,7 +294,8 @@ class HasuapQuickSettingsTileService : TileService() {
                 mixedPort = stealth.sanitizedPort,
                 overrideTunStack = if (includeTun) "gvisor" else null,
                 xraySocksPortsByProfileId = xrayPorts,
-                enableCacheFile = false
+                enableCacheFile = false,
+                redirectPort = 0
             )
 
             val enableIpv6 = cfg.ipv6ModeEnum != Ipv6Mode.DISABLE && cfg.ipv6ModeEnum != Ipv6Mode.IPV4_ONLY
@@ -305,7 +312,8 @@ class HasuapQuickSettingsTileService : TileService() {
                 xrayConfigJson = xrayBridge?.configJson.orEmpty(),
                 xrayReadyPort = xrayBridge?.ports?.firstOrNull() ?: 0,
                 xrayNodeCount = xrayBridge?.nodeCount ?: 0,
-                stealth = stealth
+                stealth = stealth,
+                redirectPort = redirectPort
             )
             startedService = true
         } catch (ce: CancellationException) {

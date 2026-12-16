@@ -993,6 +993,11 @@ class HasuapViewModel(
 
                 val stealth = overrideStealth ?: localPrefs.value.stealth
                 val includeTun = stealth.tunnelMode == TunnelMode.TUN
+                val redirectPort = if (!includeTun) {
+                    HasuapVpnService.defaultRedirectPortFor(stealth.sanitizedPort)
+                } else {
+                    0
+                }
                 val cachedRuleSets = SingBoxConfigCompiler.findCachedRuleSets(appContext)
                 val compiled = SingBoxConfigCompiler.compile(
                     profiles = nodeList,
@@ -1007,7 +1012,8 @@ class HasuapViewModel(
                     mixedListenAddress = stealth.listenAddress,
                     mixedPort = stealth.sanitizedPort,
                     xraySocksPortsByProfileId = xrayPorts,
-                    verifiedServiceIds = verifiedServiceIds
+                    verifiedServiceIds = verifiedServiceIds,
+                    redirectPort = redirectPort
                 )
                 val fallbackCompiled = SingBoxConfigCompiler.compile(
                     profiles = nodeList,
@@ -1024,7 +1030,8 @@ class HasuapViewModel(
                     overrideTunStack = if (includeTun) "gvisor" else null,
                     xraySocksPortsByProfileId = xrayPorts,
                     enableCacheFile = false,
-                    verifiedServiceIds = verifiedServiceIds
+                    verifiedServiceIds = verifiedServiceIds,
+                    redirectPort = 0
                 )
                 compiled.warnings.forEach { LiveLogBuffer.w("Compiler", it) }
 
@@ -1043,7 +1050,8 @@ class HasuapViewModel(
                     xrayReadyPort = xrayBridge?.ports?.firstOrNull() ?: 0,
                     xrayNodeCount = xrayBridge?.nodeCount ?: 0,
                     stealth = stealth,
-                    probeEndpoint = cfg.urlTestEndpoint
+                    probeEndpoint = cfg.urlTestEndpoint,
+                    redirectPort = redirectPort
                 )
                 startedService = true
             } catch (ce: CancellationException) {
@@ -2142,8 +2150,26 @@ class HasuapViewModel(
 
     fun updateSettings(transform: (TunnelSettings) -> TunnelSettings) {
         safeLaunch {
-            val next = transform(localVault.currentSnapshot().settings)
+            val prev = localVault.currentSnapshot().settings
+            val next = transform(prev)
             repository.saveTunnelSettings(next)
+                .onSuccess {
+                    val splitChanged = prev.splitTunnelMode != next.splitTunnelMode ||
+                        prev.splitTunnelPackages != next.splitTunnelPackages
+                    val stealth = localPrefs.value.stealth
+                    if (splitChanged &&
+                        connectionState.value == ConnectionState.CONNECTED &&
+                        stealth.tunnelMode == TunnelMode.PROXY &&
+                        stealth.rootGlobalProxy
+                    ) {
+                        HasuapVpnService.updateRuntimeOptions(
+                            context = appContext,
+                            stealth = stealth,
+                            splitMode = next.splitModeEnum,
+                            splitPackages = next.splitTunnelPackages
+                        )
+                    }
+                }
                 .onFailure { emitMessage(it.localizedMessage ?: "Settings save error") }
         }
     }
@@ -2614,6 +2640,10 @@ class HasuapViewModel(
         safeLaunch { prefsRepo.setThemeMode(mode) }
     }
 
+    fun setThemePalette(palette: com.example.ui.theme.AppThemePalette) {
+        safeLaunch { prefsRepo.setThemePalette(palette) }
+    }
+
     fun setDynamicColor(enabled: Boolean) {
         safeLaunch { prefsRepo.setDynamicColor(enabled) }
     }
@@ -2682,7 +2712,13 @@ class HasuapViewModel(
                     onPermissionUnavailable = { HasuapVpnService.stop(appContext) }
                 )
             } else {
-                HasuapVpnService.updateRuntimeOptions(appContext, next)
+                val cfg = localVault.currentSnapshot().settings
+                HasuapVpnService.updateRuntimeOptions(
+                    context = appContext,
+                    stealth = next,
+                    splitMode = cfg.splitModeEnum,
+                    splitPackages = cfg.splitTunnelPackages
+                )
             }
         }
     }

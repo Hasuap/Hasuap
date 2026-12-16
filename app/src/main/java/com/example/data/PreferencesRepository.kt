@@ -20,6 +20,7 @@ import com.example.model.CustomQuickTile
 import com.example.model.CustomServiceTile
 import com.example.model.QuickSetupTileId
 import com.example.model.TileOrderManager
+import com.example.ui.theme.AppThemePalette
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -194,6 +195,7 @@ data class StealthKeepAliveConfig(
 data class LocalAppPrefs(
     val language: AppLanguage = AppLanguage.RU,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themePalette: AppThemePalette = AppThemePalette.JADE,
     val dynamicColor: Boolean = true,
     val selectedProfileId: String? = null,
     val hwid: HwidConfig = HwidConfig(),
@@ -204,7 +206,8 @@ data class LocalAppPrefs(
     val quickSetupTileIds: List<String>? = null,
     val serviceTileIds: List<String>? = null,
     val customQuickTiles: List<CustomQuickTile> = emptyList(),
-    val customServiceTiles: List<CustomServiceTile> = emptyList()
+    val customServiceTiles: List<CustomServiceTile> = emptyList(),
+    val batteryOptPrompted: Boolean = false
 ) {
     val sanitizedPingAutoRefreshMinutes: Int
         get() = pingAutoRefreshMinutes.coerceIn(MIN_PING_AUTO_REFRESH_MIN, MAX_PING_AUTO_REFRESH_MIN)
@@ -236,6 +239,7 @@ class PreferencesRepository(private val context: Context) {
     private object Keys {
         val LANGUAGE = stringPreferencesKey("language")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val THEME_PALETTE = stringPreferencesKey("theme_palette")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val SELECTED_PROFILE_ID = stringPreferencesKey("selected_profile_id")
         val CORE_ENGINE = stringPreferencesKey("core_engine")
@@ -271,6 +275,7 @@ class PreferencesRepository(private val context: Context) {
         val SERVICE_CHECK_TILES = stringPreferencesKey("service_check_tiles")
         val CUSTOM_QUICK_TILES = stringPreferencesKey("custom_quick_tiles")
         val CUSTOM_SERVICE_TILES = stringPreferencesKey("custom_service_tiles")
+        val BATTERY_OPT_PROMPTED = booleanPreferencesKey("battery_opt_prompted")
     }
 
     private fun readStealth(p: Preferences): StealthKeepAliveConfig = StealthKeepAliveConfig(
@@ -300,6 +305,7 @@ class PreferencesRepository(private val context: Context) {
             LocalAppPrefs(
                 language = AppLanguage.fromCode(p[Keys.LANGUAGE]),
                 themeMode = ThemeMode.fromKey(p[Keys.THEME_MODE]),
+                themePalette = AppThemePalette.fromKey(p[Keys.THEME_PALETTE]),
                 dynamicColor = p[Keys.DYNAMIC_COLOR] ?: true,
                 selectedProfileId = p[Keys.SELECTED_PROFILE_ID]?.takeIf { it.isNotBlank() },
                 hwid = HwidConfig(
@@ -320,7 +326,8 @@ class PreferencesRepository(private val context: Context) {
                 quickSetupTileIds = TileOrderManager.decodeTileCsv(p[Keys.QUICK_SETUP_TILES]),
                 serviceTileIds = TileOrderManager.decodeTileCsv(p[Keys.SERVICE_CHECK_TILES]),
                 customQuickTiles = TileOrderManager.decodeCustomQuickTiles(p[Keys.CUSTOM_QUICK_TILES]),
-                customServiceTiles = TileOrderManager.decodeCustomServiceTiles(p[Keys.CUSTOM_SERVICE_TILES])
+                customServiceTiles = TileOrderManager.decodeCustomServiceTiles(p[Keys.CUSTOM_SERVICE_TILES]),
+                batteryOptPrompted = p[Keys.BATTERY_OPT_PROMPTED] ?: false
             )
         }
 
@@ -340,6 +347,13 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         safeEdit { it[Keys.THEME_MODE] = mode.key }
+    }
+
+    suspend fun setThemePalette(palette: AppThemePalette) {
+        safeEdit {
+            it[Keys.THEME_PALETTE] = palette.key
+            it[Keys.DYNAMIC_COLOR] = false
+        }
     }
 
     suspend fun setDynamicColor(enabled: Boolean) {
@@ -444,6 +458,10 @@ class PreferencesRepository(private val context: Context) {
             p[Keys.PING_AUTO_REFRESH_ENABLED] = enabled
             p[Keys.PING_AUTO_REFRESH_MINUTES] = cleanMinutes
         }
+    }
+
+    suspend fun setBatteryOptPrompted(prompted: Boolean = true) {
+        safeEdit { it[Keys.BATTERY_OPT_PROMPTED] = prompted }
     }
 
     suspend fun setQuickSetupTiles(ids: List<String>?) {

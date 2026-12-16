@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.AltRoute
@@ -113,6 +114,7 @@ import com.example.model.SplitTunnelMode
 import com.example.model.TunnelSettings
 import com.example.model.VpnProfile
 import com.example.model.WarpEndpointResult
+import com.example.ui.theme.AppThemePalette
 import com.example.ui.theme.ThemeMode
 import com.example.vpn.HasuapQuickSettingsTileService
 import com.example.vpn.RootProbeStatus
@@ -131,7 +133,8 @@ enum class SettingsSection {
     BACKUP,
     ACCOUNT,
     LOGS,
-    JSON_INSPECTOR
+    JSON_INSPECTOR,
+    GUIDE
 }
 
 @Composable
@@ -176,6 +179,7 @@ fun SettingsScreen(
     onApplyRootOomNow: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
+    onThemePaletteChange: (AppThemePalette) -> Unit = {},
     onDynamicColorChange: (Boolean) -> Unit,
     onOpenTileEditor: (TileEditorTab) -> Unit = {},
     onExportSingBoxJson: () -> Unit,
@@ -349,6 +353,7 @@ fun SettingsScreen(
                 rootStatus = rootStatus,
                 onLanguageChange = onLanguageChange,
                 onThemeModeChange = onThemeModeChange,
+                onThemePaletteChange = onThemePaletteChange,
                 onDynamicColorChange = onDynamicColorChange,
                 onUpdateStealth = onUpdateStealth,
                 onSetRootVpnIconHidden = onSetRootVpnIconHidden,
@@ -424,6 +429,18 @@ fun SettingsScreen(
                 onBack = { section = SettingsSection.MAIN },
                 onExport = onExportSingBoxJson,
                 onNotify = onNotify,
+                modifier = modifier
+            )
+        }
+
+        SettingsSection.GUIDE -> {
+            BackHandler { section = SettingsSection.MAIN }
+            SettingsGuideSubScreen(
+                onBack = { section = SettingsSection.MAIN },
+                onNavigateToSection = { target, tuningTab ->
+                    activeTuningTab = tuningTab
+                    section = target
+                },
                 modifier = modifier
             )
         }
@@ -675,6 +692,18 @@ private fun MainSettingsHub(
         ThemeMode.LIGHT -> strings.themeLight
         ThemeMode.DARK -> strings.themeDark
     }
+    val currentPaletteLabel = if (localPrefs.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        "Material You"
+    } else {
+        when (localPrefs.themePalette) {
+            AppThemePalette.JADE -> strings.themePaletteJade
+            AppThemePalette.AMOLED -> strings.themePaletteAmoled
+            AppThemePalette.COBALT -> strings.themePaletteCobalt
+            AppThemePalette.AMBER -> strings.themePaletteAmber
+            AppThemePalette.VIOLET -> strings.themePaletteViolet
+            AppThemePalette.SAKURA -> strings.themePaletteSakura
+        }
+    }
 
     val hwidSubtitle = if (localPrefs.hwid.enabled) {
         String.format(strings.hwidNavSubtitleOn, localPrefs.hwid.maskedHwid())
@@ -839,11 +868,20 @@ private fun MainSettingsHub(
             SettingsSearchItem(
                 id = "app_theme",
                 title = strings.themeLabel,
-                description = currentThemeLabel,
+                description = "$currentThemeLabel • $currentPaletteLabel",
                 category = strings.settingsGroupAppearance,
                 section = SettingsSection.APPEARANCE,
                 icon = Icons.Outlined.Palette,
-                keywords = listOf("тема", "theme", "темная", "светлая", "dark", "light", "оформление", "ночной", "black", "white")
+                keywords = listOf("тема", "theme", "темная", "светлая", "dark", "light", "оформление", "ночной", "amoled", "палитра", "цвета")
+            ),
+            SettingsSearchItem(
+                id = "app_theme_palette",
+                title = strings.themePaletteLabel,
+                description = currentPaletteLabel,
+                category = strings.settingsGroupAppearance,
+                section = SettingsSection.APPEARANCE,
+                icon = Icons.Outlined.ColorLens,
+                keywords = listOf("палитра", "цветовая тема", "amoled", "океан", "янтарь", "сакура", "фиолет", "изумруд", "palette", "cobalt", "amber", "violet", "sakura")
             ),
             SettingsSearchItem(
                 id = "app_lang",
@@ -1238,6 +1276,15 @@ private fun MainSettingsHub(
                 icon = Icons.Outlined.Info,
                 keywords = listOf("о приложении", "about", "версия", "обновления", "update", "github", "лицензия"),
                 directAction = { showAboutDialog = true }
+            ),
+            SettingsSearchItem(
+                id = "settings_guide_row",
+                title = strings.settingsGuideTitle,
+                description = strings.settingsGuideDesc,
+                category = strings.settingsGroupDiagnosticsAbout,
+                section = SettingsSection.GUIDE,
+                icon = Icons.AutoMirrored.Outlined.MenuBook,
+                keywords = listOf("инструкция", "справочник", "гайд", "руководство", "помощь", "описание", "guide", "manual", "help", "faq", "что делает")
             )
         )
     }
@@ -1267,16 +1314,44 @@ private fun MainSettingsHub(
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = strings.navSettings,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
-                    )
-                    Text(
-                        text = strings.settingsSubtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = strings.navSettings,
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            text = strings.settingsSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = { onOpenSection(SettingsSection.GUIDE) },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_header_guide_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.MenuBook,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = strings.settingsGuideBadge,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
 
@@ -1712,7 +1787,7 @@ private fun MainSettingsHub(
                         iconBg = MaterialTheme.colorScheme.secondaryContainer,
                         iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
                         title = strings.settingsGroupAppearance,
-                        subtitle = "${localPrefs.language.nativeName} • $currentThemeLabel • ${strings.appearanceSummary}",
+                        subtitle = "${localPrefs.language.nativeName} • $currentThemeLabel ($currentPaletteLabel)",
                         onClick = { onOpenSection(SettingsSection.APPEARANCE) },
                         modifier = Modifier.testTag("settings_appearance_row")
                     )
@@ -1728,6 +1803,16 @@ private fun MainSettingsHub(
                         strings.settingsItemAboutDesc.replace("1.0.0", BuildConfig.VERSION_NAME)
                 }
                 SettingsGroupBlock(label = strings.settingsGroupDiagnosticsAbout) {
+                    SettingsGroupRow(
+                        icon = Icons.AutoMirrored.Outlined.MenuBook,
+                        iconBg = MaterialTheme.colorScheme.tertiaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        title = strings.settingsGuideTitle,
+                        subtitle = strings.settingsGuideDesc,
+                        onClick = { onOpenSection(SettingsSection.GUIDE) },
+                        modifier = Modifier.testTag("settings_guide_row")
+                    )
+                    SettingsRowDivider()
                     SettingsGroupRow(
                         icon = Icons.Outlined.Terminal,
                         iconBg = MaterialTheme.colorScheme.primaryContainer,

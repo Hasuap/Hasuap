@@ -1029,18 +1029,18 @@ class HasuapCoreTest {
             {
               "tag_name": "v1.3.0",
               "name": "Hasuap v1.3.0",
-              "html_url": "https://github.com/Andreydr0id/Hasuap/releases/tag/v1.3.0",
+              "html_url": "https://github.com/Hasuap/Hasuap/releases/tag/v1.3.0",
               "draft": false,
               "prerelease": false,
               "body": "Stability & WARP proxy fixes",
               "assets": [
                 {
                   "name": "hasuap-armeabi-v7a.apk",
-                  "browser_download_url": "https://github.com/Andreydr0id/Hasuap/releases/download/v1.3.0/hasuap-armeabi-v7a.apk"
+                  "browser_download_url": "https://github.com/Hasuap/Hasuap/releases/download/v1.3.0/hasuap-armeabi-v7a.apk"
                 },
                 {
                   "name": "hasuap-universal-release.apk",
-                  "browser_download_url": "https://github.com/Andreydr0id/Hasuap/releases/download/v1.3.0/hasuap-universal-release.apk"
+                  "browser_download_url": "https://github.com/Hasuap/Hasuap/releases/download/v1.3.0/hasuap-universal-release.apk"
                 }
               ]
             }
@@ -1050,7 +1050,7 @@ class HasuapCoreTest {
         assertEquals("v1.3.0", parsed!!.latestTag)
         assertTrue(parsed.isUpdateAvailable)
         assertEquals(
-            "https://github.com/Andreydr0id/Hasuap/releases/download/v1.3.0/hasuap-universal-release.apk",
+            "https://github.com/Hasuap/Hasuap/releases/download/v1.3.0/hasuap-universal-release.apk",
             parsed.apkDownloadUrl
         )
 

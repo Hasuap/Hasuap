@@ -464,8 +464,8 @@ data class WarpConfig(
 @Keep
 data class RoutingFlags(
     val bypassLan: Boolean = true,
-    val bypassRegion: Boolean = true,
-    val blockAds: Boolean = true,
+    val bypassRegion: Boolean = false,
+    val blockAds: Boolean = false,
     val blockQuic: Boolean = false,
     val globalProxy: Boolean = false,
     val regionCode: String = "ru"
@@ -484,8 +484,8 @@ data class RoutingFlags(
             if (map == null) return RoutingFlags()
             return RoutingFlags(
                 bypassLan = map["bypassLan"] as? Boolean ?: true,
-                bypassRegion = map["bypassRegion"] as? Boolean ?: true,
-                blockAds = map["blockAds"] as? Boolean ?: true,
+                bypassRegion = map["bypassRegion"] as? Boolean ?: false,
+                blockAds = map["blockAds"] as? Boolean ?: false,
                 blockQuic = map["blockQuic"] as? Boolean ?: false,
                 globalProxy = map["globalProxy"] as? Boolean ?: false,
                 regionCode = map["regionCode"] as? String ?: "ru"
@@ -615,8 +615,8 @@ data class TunnelSettings(
             warpConfig = warpConfig.copy(enabled = false),
             routingFlags = routingFlags.copy(
                 bypassLan = true,
-                bypassRegion = true,
-                blockAds = true,
+                bypassRegion = false,
+                blockAds = false,
                 blockQuic = false,
                 globalProxy = false
             )

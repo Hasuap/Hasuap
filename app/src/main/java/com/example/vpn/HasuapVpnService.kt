@@ -111,6 +111,9 @@ class HasuapVpnService : VpnService() {
     private var currentMixedPort: Int = SingBoxConfigCompiler.LOCAL_MIXED_PORT
 
     @Volatile
+    private var currentRedirectPort: Int = 0
+
+    @Volatile
     private var currentAllowLan: Boolean = false
 
     @Volatile
@@ -156,6 +159,9 @@ class HasuapVpnService : VpnService() {
     private var lastSplitMode: SplitTunnelMode = SplitTunnelMode.ALL
 
     @Volatile
+    private var lastSplitPackages: List<String> = emptyList()
+
+    @Volatile
     private var lastRuleSetSpecs: List<Pair<String, String>> = emptyList()
 
     @Volatile
@@ -199,8 +205,19 @@ class HasuapVpnService : VpnService() {
                 val autoReconnect = intent.getBooleanExtra(EXTRA_AUTO_RECONNECT_ON_DROP, currentAutoReconnectOnDrop)
                 val dropSec = intent.getIntExtra(EXTRA_DROP_CHECK_INTERVAL_SEC, currentDropCheckIntervalSec)
                     .coerceIn(StealthKeepAliveConfig.MIN_DROP_CHECK_SEC, StealthKeepAliveConfig.MAX_DROP_CHECK_SEC)
+                val nextSplitMode = if (intent.hasExtra(EXTRA_SPLIT_MODE)) {
+                    SplitTunnelMode.fromKey(intent.getStringExtra(EXTRA_SPLIT_MODE))
+                } else {
+                    lastSplitMode
+                }
+                val nextSplitPackages = if (intent.hasExtra(EXTRA_SPLIT_PACKAGES)) {
+                    intent.getStringArrayListExtra(EXTRA_SPLIT_PACKAGES).orEmpty()
+                } else {
+                    lastSplitPackages
+                }
 
                 val prevRootProxy = currentRootGlobalProxy
+                val splitConfigChanged = lastSplitMode != nextSplitMode || lastSplitPackages != nextSplitPackages
                 val watchdogConfigChanged = currentAutoDetectDrop != autoDetect ||
                     currentDropCheckIntervalSec != dropSec
                 currentDiscreetNotification = discreet
@@ -212,6 +229,8 @@ class HasuapVpnService : VpnService() {
                 currentAutoDetectDrop = autoDetect
                 currentAutoReconnectOnDrop = autoReconnect
                 currentDropCheckIntervalSec = dropSec
+                lastSplitMode = nextSplitMode
+                lastSplitPackages = nextSplitPackages
 
                 SingBoxCoreBridge.applyMemoryLimit(memLimit)
                 if (_connectionState.value == ConnectionState.CONNECTED ||
@@ -231,9 +250,17 @@ class HasuapVpnService : VpnService() {
                             }
                         }
                         serviceScope.launch {
-                            if (rootProxy && !prevRootProxy && currentTunnelMode == TunnelMode.PROXY) {
-                                val res = RootSystemHelper.applyGlobalHttpProxyBlocking(currentMixedPort)
-                                if (res.success) appliedRootGlobalProxy = true
+                            if (rootProxy && currentTunnelMode == TunnelMode.PROXY &&
+                                (!prevRootProxy || splitConfigChanged || !appliedRootGlobalProxy)
+                            ) {
+                                val res = RootSystemHelper.applyRootProxyBlocking(
+                                    context = this@HasuapVpnService,
+                                    mixedPort = currentMixedPort,
+                                    redirectPort = currentRedirectPort,
+                                    splitMode = lastSplitMode,
+                                    splitPackages = lastSplitPackages
+                                )
+                                appliedRootGlobalProxy = res.success
                             } else if (!rootProxy && appliedRootGlobalProxy) {
                                 RootSystemHelper.clearGlobalHttpProxyBlocking()
                                 appliedRootGlobalProxy = false
@@ -255,6 +282,7 @@ class HasuapVpnService : VpnService() {
                 val fallbackJson = readConfigFromIntent(intent, EXTRA_FALLBACK_CONFIG_PATH, EXTRA_FALLBACK_CONFIG_JSON)
                 val mtu = intent.getIntExtra(EXTRA_MTU, 1400).coerceIn(1200, 9000)
                 val splitMode = SplitTunnelMode.fromKey(intent.getStringExtra(EXTRA_SPLIT_MODE))
+                val splitPackages = intent.getStringArrayListExtra(EXTRA_SPLIT_PACKAGES).orEmpty()
                 val ruleSetSpecs = intent.getStringArrayListExtra(EXTRA_RULESET_SPECS)
                     .orEmpty()
                     .mapNotNull { entry ->
@@ -273,6 +301,10 @@ class HasuapVpnService : VpnService() {
                 val tunnelMode = TunnelMode.fromKey(intent.getStringExtra(EXTRA_TUNNEL_MODE))
                 val mixedPort = intent.getIntExtra(EXTRA_MIXED_PORT, SingBoxConfigCompiler.LOCAL_MIXED_PORT)
                     .coerceIn(StealthKeepAliveConfig.MIN_PROXY_PORT, StealthKeepAliveConfig.MAX_PROXY_PORT)
+                val redirectPort = intent.getIntExtra(
+                    EXTRA_REDIRECT_PORT,
+                    if (tunnelMode == TunnelMode.PROXY) defaultRedirectPortFor(mixedPort) else 0
+                )
                 val allowLan = intent.getBooleanExtra(EXTRA_ALLOW_LAN, false)
                 val discreetNotification = intent.getBooleanExtra(EXTRA_DISCREET_NOTIFICATION, false)
                 val holdWakeLock = intent.getBooleanExtra(EXTRA_HOLD_WAKELOCK, false)
@@ -292,6 +324,7 @@ class HasuapVpnService : VpnService() {
                 currentMtu = mtu
                 currentTunnelMode = tunnelMode
                 currentMixedPort = mixedPort
+                currentRedirectPort = redirectPort
                 currentAllowLan = allowLan
                 currentDiscreetNotification = discreetNotification
                 currentHoldWakeLock = holdWakeLock
@@ -307,6 +340,7 @@ class HasuapVpnService : VpnService() {
                 lastConfigJson = configJson
                 lastFallbackConfigJson = fallbackJson
                 lastSplitMode = splitMode
+                lastSplitPackages = splitPackages
                 lastRuleSetSpecs = ruleSetSpecs
                 lastXrayConfigJson = xrayConfigJson
                 lastXrayReadyPort = xrayReadyPort
@@ -597,7 +631,14 @@ class HasuapVpnService : VpnService() {
 
                 syncWakeLock(currentHoldWakeLock)
                 if (currentRootGlobalProxy && tunnelMode == TunnelMode.PROXY) {
-                    val res = RootSystemHelper.applyGlobalHttpProxyBlocking(mixedPort)
+                    val effectiveRedirect = if (usedFallback) 0 else currentRedirectPort
+                    val res = RootSystemHelper.applyRootProxyBlocking(
+                        context = this@HasuapVpnService,
+                        mixedPort = mixedPort,
+                        redirectPort = effectiveRedirect,
+                        splitMode = lastSplitMode,
+                        splitPackages = lastSplitPackages
+                    )
                     appliedRootGlobalProxy = res.success
                 } else if (appliedRootGlobalProxy) {
                     RootSystemHelper.clearGlobalHttpProxyBlocking()
@@ -1229,6 +1270,7 @@ class HasuapVpnService : VpnService() {
         const val EXTRA_XRAY_NODE_COUNT = "extra_xray_node_count"
         const val EXTRA_TUNNEL_MODE = "extra_tunnel_mode"
         const val EXTRA_MIXED_PORT = "extra_mixed_port"
+        const val EXTRA_REDIRECT_PORT = "extra_redirect_port"
         const val EXTRA_ALLOW_LAN = "extra_allow_lan"
         const val EXTRA_DISCREET_NOTIFICATION = "extra_discreet_notification"
         const val EXTRA_HOLD_WAKELOCK = "extra_hold_wakelock"
@@ -1317,6 +1359,9 @@ class HasuapVpnService : VpnService() {
             return intent.getStringExtra(inlineExtra).orEmpty()
         }
 
+        fun defaultRedirectPortFor(mixedPort: Int): Int =
+            if (mixedPort < StealthKeepAliveConfig.MAX_PROXY_PORT) mixedPort + 1 else mixedPort - 1
+
         fun start(
             context: Context,
             nodeName: String,
@@ -1331,7 +1376,8 @@ class HasuapVpnService : VpnService() {
             xrayReadyPort: Int = 0,
             xrayNodeCount: Int = 0,
             stealth: StealthKeepAliveConfig = StealthKeepAliveConfig(),
-            probeEndpoint: String = DEFAULT_PROBE_ENDPOINT
+            probeEndpoint: String = DEFAULT_PROBE_ENDPOINT,
+            redirectPort: Int = if (stealth.tunnelMode == TunnelMode.PROXY) defaultRedirectPortFor(stealth.sanitizedPort) else 0
         ) {
             val configDir = File(context.applicationContext.filesDir, "sing-box").apply { mkdirs() }
             val activeFile = File(configDir, "active_config.json")
@@ -1375,6 +1421,7 @@ class HasuapVpnService : VpnService() {
                 putExtra(EXTRA_IPV6, enableIpv6)
                 putExtra(EXTRA_TUNNEL_MODE, stealth.tunnelMode.key)
                 putExtra(EXTRA_MIXED_PORT, stealth.sanitizedPort)
+                putExtra(EXTRA_REDIRECT_PORT, redirectPort)
                 putExtra(EXTRA_ALLOW_LAN, stealth.allowLan)
                 putExtra(EXTRA_DISCREET_NOTIFICATION, stealth.discreetNotification)
                 putExtra(EXTRA_HOLD_WAKELOCK, stealth.holdWakeLock)
@@ -1407,7 +1454,12 @@ class HasuapVpnService : VpnService() {
             }
         }
 
-        fun updateRuntimeOptions(context: Context, stealth: StealthKeepAliveConfig) {
+        fun updateRuntimeOptions(
+            context: Context,
+            stealth: StealthKeepAliveConfig,
+            splitMode: SplitTunnelMode? = null,
+            splitPackages: List<String>? = null
+        ) {
             val state = _connectionState.value
             if (state != ConnectionState.CONNECTED && state != ConnectionState.CONNECTING) {
                 SingBoxCoreBridge.applyMemoryLimit(stealth.coreMemoryLimit)
@@ -1424,6 +1476,12 @@ class HasuapVpnService : VpnService() {
                 putExtra(EXTRA_AUTO_DETECT_DROP, stealth.autoDetectDrop)
                 putExtra(EXTRA_AUTO_RECONNECT_ON_DROP, stealth.autoReconnectOnDrop)
                 putExtra(EXTRA_DROP_CHECK_INTERVAL_SEC, stealth.sanitizedDropCheckIntervalSec)
+                if (splitMode != null) {
+                    putExtra(EXTRA_SPLIT_MODE, splitMode.key)
+                }
+                if (splitPackages != null) {
+                    putStringArrayListExtra(EXTRA_SPLIT_PACKAGES, ArrayList(splitPackages))
+                }
             }
             runCatching { context.startService(intent) }
         }

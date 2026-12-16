@@ -4,11 +4,13 @@
 
 # Hasuap
 
-**Современный Android VPN-клиент с двумя нативными ядрами (`sing-box` + `Xray-core`), продвинутыми режимами маскировки, обходом DPI и защитой от выгрузки из памяти.**
+**Современный open-source Android VPN-клиент с двумя нативными ядрами (`sing-box` + `Xray-core`), умным автовыбором по пингу и реальной скорости скачивания, обходом DPI, System Root Proxy, темами оформления (включая AMOLED) и встроенным справочником настроек.**
 
+[![GitHub](https://img.shields.io/badge/GitHub-Hasuap%2FHasuap-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Hasuap/Hasuap)
+[![Releases](https://img.shields.io/badge/Releases-Latest%20APK-0B6B5A?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/Hasuap/Hasuap/releases/latest)
 ![Platform](https://img.shields.io/badge/Android-7.0%2B%20(API%2024--36)-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![Language](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
-![Design](https://img.shields.io/badge/Material%203-Dynamic%20Color-4355B9?style=for-the-badge&logo=materialdesign&logoColor=white)
+![Design](https://img.shields.io/badge/Material%203-6%20Themes%20%2B%20AMOLED-4355B9?style=for-the-badge&logo=materialdesign&logoColor=white)
 ![sing-box](https://img.shields.io/badge/sing--box-libbox%202.1.5-1F2937?style=for-the-badge)
 ![Xray-core](https://img.shields.io/badge/Xray--core-26.11.9-0F766E?style=for-the-badge)
 ![ABI](https://img.shields.io/badge/ABI-arm64--v8a%20%7C%20armeabi--v7a%20%7C%20x86%20%7C%20x86__64%20%7C%20universal-2563EB?style=for-the-badge)
@@ -26,54 +28,41 @@
 
 ### Протоколы и обход DPI
 - **Поддерживаемые протоколы:** VLESS (XTLS-Reality / Vision), xHTTP (SplitHTTP), VMess, Trojan, Shadowsocks, Hysteria2, WireGuard.
-- **Cloudflare WARP** — прямое подключение (Pure WARP) или цепочка поверх основного сервера.
-- **Анти-DPI инструменты:** TLS Fragment, ECH, uTLS-отпечатки, Mux / Hysteria Brutal и готовые быстрые пресеты.
+- **Cloudflare WARP** — прямое подключение (Pure WARP), сканер чистых эндпоинтов, WARP Noise (`m1–m6`) или цепочки (`WARP → Proxy`, `Proxy → WARP`, `WARP-in-WARP`).
+- **Анти-DPI инструменты:** TLS Fragment, Record Fragment, Mixed-case SNI, TLS Padding, ECH, uTLS-отпечатки, Mux / TCP Brutal и готовые быстрые пресеты (опционально включаемые, по умолчанию выключены для максимальной совместимости).
 
-### Режимы подключения: TUN и Proxy
+### Режимы подключения: TUN, Proxy и Root Proxy
 - **TUN (VPN-режим)** — системный туннель для всего устройства или выбранных приложений.
 - **Proxy (локальный прокси)** — локальный HTTP/SOCKS5-сервер без запуска системного VPN и без значка ключа в строке состояния.
+- **System Root Proxy (iptables NAT REDIRECT)** — прозрачное перенаправление трафика без `VpnService` с полной поддержкой раздельного туннелирования (обход или выбор приложений по UID).
 - **Настраиваемый порт и LAN-доступ** — опциональная раздача прокси по локальной сети (`0.0.0.0`).
 
-### Скрытность и маскировка (без Root и с Root)
+### Скрытность и защита от выгрузки (Anti-Kill)
 - **Без Root:**
-  - Скрытие приложения из списка недавних задач (*Exclude from Recents*).
-  - Защита экрана от скриншотов и записи (`FLAG_SECURE`).
-  - Тихое нейтральное уведомление и незаметное имя TUN-интерфейса.
-  - Быстрый переход к системным настройкам канала уведомлений.
+  - Запрос системного разрешения на работу в фоне без ограничений батареи по умолчанию при запуске.
+  - Автодетект обрыва соединения (Watchdog) и автопереподключение.
+  - Скрытие из недавних задач (*Exclude from Recents*), защита от скриншотов (`FLAG_SECURE`), тихое уведомление.
+  - Мягкий лимит памяти `libbox`, частичный `WakeLock`, удержание при смахивании и доступ к *Always-on VPN*.
 - **С Root:**
-  - Установка системного глобального HTTP-прокси с автоматической очисткой при отключении.
-  - Скрытие системного значка VPN в строке состояния через `icon_blacklist`.
-
-### Защита от выгрузки из памяти (Anti-Kill)
-- **Без Root:**
-  - Мониторинг исключений оптимизации батареи.
-  - Мягкий лимит памяти и сборщик мусора `libbox` против OOM-вылетов.
-  - Удержание службы при смахивании приложения из недавних задач.
-  - Частичный `WakeLock` и быстрый доступ к *Always-on VPN*.
-- **С Root:**
-  - Добавление в белый список Doze.
-  - Разрешение фоновой работы через `AppOps` и перевод в `active` standby bucket.
-  - Защитный приоритет процесса (`oom_score_adj = -900`).
+  - Прозрачный System Root Proxy с обходом выбранных приложений и скрытием системного значка VPN (`icon_blacklist`).
+  - Добавление в белый список Doze, разрешение фоновой работы через `AppOps` и защита от OOM (`oom_score_adj = -900`).
 
 ### Умный выбор сервера и диагностика
-- **Стратегии выбора:** Самый быстрый (*Fastest*), Автовыбор (*Auto*), Ручной (*Manual*) и *Pure WARP*.
-- **Проверка пинга активного сервера** через реальный HTTP-запрос внутри туннеля.
+- **Режимы выбора:** Авто (*UrlTest*), Резервный (*Fallback*), Ручной (*Manual*) и *Pure WARP*.
+- **Стратегии автовыбора:** **По умолчанию**, **Hiddify** и **По скорости сервера** (реальный замер скорости скачивания через каждый узел), плюс автовыбор под конкретный сервис, понижение приоритета узлов (`↓`) и фоновый автопинг.
 - **Тест доступности сервисов** — проверка популярных заблокированных и гео-ограниченных ресурсов (YouTube, Telegram, Discord, X, Instagram, WhatsApp, Steam, ChatGPT, Gemini и др.) с определением геоблокировок.
 - **Инструменты отладки:** живые логи в реальном времени, просмотр скомпилированного JSON-конфига `sing-box` и график скорости трафика.
 
-### Импорт, подписки и приватность
-- **QR-сканер на CameraX** и распознавание QR-кодов из галереи через Android Photo Picker (без разрешений на доступ к хранилищу).
-- **Удобный импорт и экспорт:** буфер обмена, URI-ссылки, Base64-подписки, JSON и ZIP-бэкапы.
-- **Параметры подписок:** пользовательский `User-Agent` и опциональная отправка HWID-заголовков.
-- **Раздельное туннелирование** (Split Tunneling) по приложениям.
-- **Локальное хранилище + опциональная облачная синхронизация** (Google Sign-In / Cloud Firestore).
-- **Локализация:** русский и английский языки.
+### Темы, справочник и импорт
+- **Оформление:** 6 цветовых палитр (включая чисто чёрную **AMOLED Ночь**), поддержка *Material You*, системная/светлая/тёмная темы и редактор плиток дашборда и шторки Android.
+- **Удобные настройки:** глобальный поиск по всем настройкам и встроенный **Справочник (Гид)** с подробным описанием каждого пункта, значениями по умолчанию и советами.
+- **QR-сканер на CameraX**, распознавание QR-кодов из галереи (Android Photo Picker), импорт/экспорт (URI, Base64, JSON, ZIP-бэкапы), настройка `User-Agent`/HWID, локальное хранилище + опциональная облачная синхронизация Google/Firestore и поддержка русского/английского языков.
 
 ---
 
 ## Выбор и установка APK
 
-Готовые сборки публикуются на вкладке **Releases**. Для каждого тега собираются отдельные пакеты под все архитектуры и универсальный APK:
+Готовые сборки публикуются на вкладке **[Releases](https://github.com/Hasuap/Hasuap/releases/latest)**. Для каждого тега собираются отдельные пакеты под все архитектуры и универсальный APK:
 
 | Файл | Архитектура | Для каких устройств |
 | :--- | :--- | :--- |

@@ -7,10 +7,13 @@ import com.example.core.ServerSpeedProber
 import com.example.core.ServiceServerMatcher
 import com.example.model.AutoSelectConfig
 import com.example.model.AutoSelectStrategy
+import com.example.model.IncyPreset
+import com.example.model.RoutingFlags
 import com.example.model.SelectionMode
 import com.example.model.TunnelSettings
 import com.example.model.VpnProfile
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class AutoSelectStrategyTest {
@@ -270,5 +273,22 @@ class AutoSelectStrategyTest {
             rules = fastestSettings.autoSelectConfig
         )
         assertEquals("high_bw", serviceWinner?.profile?.id)
+    }
+
+    @Test
+    fun defaultSettings_disableTlsFragmentAdBlockAndRegionBypass() {
+        val defaults = TunnelSettings()
+        assertFalse(defaults.tlsConfig.fragmentEnabled)
+        assertFalse(defaults.routingFlags.blockAds)
+        assertFalse(defaults.routingFlags.bypassRegion)
+
+        val restoredFlags = RoutingFlags.fromMap(emptyMap<String, Any>())
+        assertFalse(restoredFlags.blockAds)
+        assertFalse(restoredFlags.bypassRegion)
+
+        val balanced = defaults.applyPreset(IncyPreset.BALANCED)
+        assertFalse(balanced.tlsConfig.fragmentEnabled)
+        assertFalse(balanced.routingFlags.blockAds)
+        assertFalse(balanced.routingFlags.bypassRegion)
     }
 }

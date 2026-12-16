@@ -408,9 +408,34 @@ interface AppStrings {
     val themeSystem: String
     val themeLight: String
     val themeDark: String
+    val themePaletteLabel: String
+    val themePaletteDynamicNote: String
+    val themePaletteJade: String
+    val themePaletteAmoled: String
+    val themePaletteCobalt: String
+    val themePaletteAmber: String
+    val themePaletteViolet: String
+    val themePaletteSakura: String
     val dynamicColorLabel: String
     val dynamicColorDesc: String
     val appearanceThemeSection: String
+    val settingsGuideTitle: String
+    val settingsGuideDesc: String
+    val settingsGuideBadge: String
+    val settingsGuideSearchHint: String
+    val settingsGuideAllCategories: String
+    val settingsGuideOpenSection: String
+    val settingsGuideWhenToUse: String
+    val settingsGuideDefaultPrefix: String
+    val settingsGuideEmptyTitle: String
+    val settingsGuideEmptyDesc: String
+    val settingsGuideCatProfile: String
+    val settingsGuideCatTuning: String
+    val settingsGuideCatAutoSelect: String
+    val settingsGuideCatCore: String
+    val settingsGuideCatStealth: String
+    val settingsGuideCatRouting: String
+    val settingsGuideCatAppearance: String
     val appearanceTilesSection: String
     val appearanceDashboardTilesTitle: String
     val appearanceDashboardTilesDesc: String
@@ -967,7 +992,7 @@ object RussianStrings : AppStrings {
     override val tuningWarp = "WARP"
     override val presetSubtitle = "Настройка в один тап в стиле Incy — пресет обновляет TLS, WARP и маршрутизацию с возможностью ручной правки."
     override val presetBalanced = "Сбалансированный"
-    override val presetBalancedDesc = "Оптимальная скорость, обход LAN и региона, блок рекламы, uTLS Chrome."
+    override val presetBalancedDesc = "Оптимальная скорость, обход LAN, uTLS Chrome (фрагментация, AdBlock и обход региона выключены)."
     override val presetAntiDpi = "Анти-DPI Максимум"
     override val presetAntiDpiDesc = "TLS Fragment (tlshello), Record Fragment, Mixed-Case SNI, Padding и блок QUIC."
     override val presetWarpChain = "WARP Цепочка"
@@ -1108,12 +1133,37 @@ object RussianStrings : AppStrings {
     override val openSystemVpn = "Always-On VPN и Kill Switch"
     override val openSystemVpnDesc = "Открыть системные настройки VPN Android"
     override val languageLabel = "Язык интерфейса"
-    override val themeLabel = "Тема оформления"
+    override val themeLabel = "Режим темы"
     override val themeSystem = "Системная"
     override val themeLight = "Светлая"
-    override val themeDark = "Темная"
+    override val themeDark = "Тёмная"
+    override val themePaletteLabel = "Цветовая тема"
+    override val themePaletteDynamicNote = "Сейчас активны системные цвета Material You. Нажмите любую палитру ниже, чтобы переключиться на неё."
+    override val themePaletteJade = "Изумруд"
+    override val themePaletteAmoled = "AMOLED Ночь"
+    override val themePaletteCobalt = "Океан"
+    override val themePaletteAmber = "Янтарь"
+    override val themePaletteViolet = "Кибер-фиолет"
+    override val themePaletteSakura = "Сакура"
     override val dynamicColorLabel = "Динамические цвета Material You"
     override val dynamicColorDesc = "Адаптация палитры под обои (Android 12+)"
+    override val settingsGuideTitle = "Справочник по настройкам"
+    override val settingsGuideDesc = "Подробное описание каждого пункта, параметров по умолчанию и советов"
+    override val settingsGuideBadge = "Гид"
+    override val settingsGuideSearchHint = "Поиск по пунктам, флагам, DPI, WARP, Root…"
+    override val settingsGuideAllCategories = "Все разделы"
+    override val settingsGuideOpenSection = "Открыть раздел"
+    override val settingsGuideWhenToUse = "Когда включать"
+    override val settingsGuideDefaultPrefix = "По умолчанию:"
+    override val settingsGuideEmptyTitle = "Ничего не найдено в справочнике"
+    override val settingsGuideEmptyDesc = "Попробуйте другой запрос или сбросьте фильтр категорий."
+    override val settingsGuideCatProfile = "Профиль"
+    override val settingsGuideCatTuning = "Трюки и WARP"
+    override val settingsGuideCatAutoSelect = "Автовыбор"
+    override val settingsGuideCatCore = "Ядро и сеть"
+    override val settingsGuideCatStealth = "Стелс и Root"
+    override val settingsGuideCatRouting = "Маршруты и приложения"
+    override val settingsGuideCatAppearance = "Внешний вид"
     override val signOut = "Выйти"
     override val deleteCloudData = "Очистить облачные данные"
     override val deleteCloudConfirmTitle = "Удалить все данные из облака?"
@@ -1247,8 +1297,8 @@ object RussianStrings : AppStrings {
     override val stealthRootStatusUnknown = "Не проверялся — нажмите для запроса su"
     override val stealthRootStatusGranted = "Root доступен (uid=0)"
     override val stealthRootStatusDenied = "Root недоступен или отклонён"
-    override val stealthRootGlobalProxyTitle = "Системный HTTP-прокси (в режиме Proxy)"
-    override val stealthRootGlobalProxyDesc = "Направляет приложения через 127.0.0.1 без VPN-интерфейса и ключа. Сбрасывается при отключении"
+    override val stealthRootGlobalProxyTitle = "Системный прокси (в режиме Proxy)"
+    override val stealthRootGlobalProxyDesc = "Направляет приложения без VPN-интерфейса и ключа с учётом обхода выбранных приложений. Сбрасывается при отключении"
     override val stealthRootResetProxyBtn = "Сбросить глобальный прокси"
     override val stealthRootHideVpnIconTitle = "Значок ключа VPN в строке состояния"
     override val stealthRootHideVpnIconDesc = "Скрывает системный индикатор vpn через icon_blacklist"
@@ -1348,7 +1398,7 @@ object RussianStrings : AppStrings {
     override val msgServiceAutoTargetCleared = "Автовыбор переключён на общий пинг"
     override val msgServiceAutoPicking = "Подбираем рабочий сервер для %s…"
     override val msgServiceAutoPicked = "Автовыбор (%s): %s · %d мс"
-    override val aboutGithubButton = "GitHub • Andreydr0id/Hasuap"
+    override val aboutGithubButton = "GitHub • Hasuap/Hasuap"
     override val updateCheckButton = "Проверить обновления"
     override val updateChecking = "Проверяем последний релиз…"
     override val updateAvailableTitle = "Доступно обновление %s"
@@ -1639,7 +1689,7 @@ object EnglishStrings : AppStrings {
     override val tuningWarp = "WARP"
     override val presetSubtitle = "One-tap Incy-style setup — applies balanced TLS, WARP, and routing tweaks while keeping full manual control."
     override val presetBalanced = "Balanced"
-    override val presetBalancedDesc = "Optimal speed, LAN & region bypass, ad blocking, Chrome uTLS."
+    override val presetBalancedDesc = "Optimal speed, LAN bypass, Chrome uTLS (TLS fragment, AdBlock & region bypass off)."
     override val presetAntiDpi = "Anti-DPI Max"
     override val presetAntiDpiDesc = "TLS Fragment (tlshello), Record Fragment, Mixed-Case SNI, Padding & QUIC block."
     override val presetWarpChain = "WARP Chain"
@@ -1784,8 +1834,33 @@ object EnglishStrings : AppStrings {
     override val themeSystem = "System"
     override val themeLight = "Light"
     override val themeDark = "Dark"
+    override val themePaletteLabel = "Color theme"
+    override val themePaletteDynamicNote = "Material You wallpaper colors are currently active. Tap any palette below to switch to it."
+    override val themePaletteJade = "Emerald Jade"
+    override val themePaletteAmoled = "AMOLED Midnight"
+    override val themePaletteCobalt = "Ocean Cobalt"
+    override val themePaletteAmber = "Amber Sunset"
+    override val themePaletteViolet = "Cyber Violet"
+    override val themePaletteSakura = "Rose Sakura"
     override val dynamicColorLabel = "Material You Dynamic Color"
     override val dynamicColorDesc = "Adapt colors to device wallpaper (Android 12+)"
+    override val settingsGuideTitle = "Settings Guide"
+    override val settingsGuideDesc = "Detailed explanation of every setting, defaults, and when to use each option"
+    override val settingsGuideBadge = "Guide"
+    override val settingsGuideSearchHint = "Search options, DPI tricks, WARP, Root, DNS…"
+    override val settingsGuideAllCategories = "All sections"
+    override val settingsGuideOpenSection = "Open section"
+    override val settingsGuideWhenToUse = "When to use"
+    override val settingsGuideDefaultPrefix = "Default:"
+    override val settingsGuideEmptyTitle = "No matching guide entries"
+    override val settingsGuideEmptyDesc = "Try a different keyword or clear the category filter."
+    override val settingsGuideCatProfile = "Profile"
+    override val settingsGuideCatTuning = "Tricks & WARP"
+    override val settingsGuideCatAutoSelect = "Auto-Select"
+    override val settingsGuideCatCore = "Core & Network"
+    override val settingsGuideCatStealth = "Stealth & Root"
+    override val settingsGuideCatRouting = "Routing & Apps"
+    override val settingsGuideCatAppearance = "Appearance"
     override val signOut = "Sign Out"
     override val deleteCloudData = "Clear Cloud Data"
     override val deleteCloudConfirmTitle = "Delete all cloud data?"
@@ -1919,8 +1994,8 @@ object EnglishStrings : AppStrings {
     override val stealthRootStatusUnknown = "Not checked yet — tap to test su"
     override val stealthRootStatusGranted = "Root granted (uid=0)"
     override val stealthRootStatusDenied = "Root unavailable or denied"
-    override val stealthRootGlobalProxyTitle = "Global HTTP proxy (in Proxy mode)"
-    override val stealthRootGlobalProxyDesc = "Routes system apps via 127.0.0.1 with no VPN key icon. Auto-clears on disconnect"
+    override val stealthRootGlobalProxyTitle = "System Root proxy (in Proxy mode)"
+    override val stealthRootGlobalProxyDesc = "Routes apps without VPN interface or key icon, honoring per-app split-tunneling bypass. Auto-clears on disconnect"
     override val stealthRootResetProxyBtn = "Reset global HTTP proxy"
     override val stealthRootHideVpnIconTitle = "Status bar VPN key icon"
     override val stealthRootHideVpnIconDesc = "Hides the system vpn indicator via icon_blacklist"
@@ -2020,7 +2095,7 @@ object EnglishStrings : AppStrings {
     override val msgServiceAutoTargetCleared = "Auto-select switched to general latency"
     override val msgServiceAutoPicking = "Finding a working server for %s…"
     override val msgServiceAutoPicked = "Auto-selected (%s): %s · %d ms"
-    override val aboutGithubButton = "GitHub • Andreydr0id/Hasuap"
+    override val aboutGithubButton = "GitHub • Hasuap/Hasuap"
     override val updateCheckButton = "Check for updates"
     override val updateChecking = "Checking latest release…"
     override val updateAvailableTitle = "Update available: %s"

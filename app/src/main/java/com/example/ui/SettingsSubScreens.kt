@@ -3,9 +3,11 @@ package com.example.ui
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +61,7 @@ import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.VpnKey
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -81,6 +84,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -93,7 +99,9 @@ import com.example.data.LocalAppPrefs
 import com.example.data.StealthKeepAliveConfig
 import com.example.i18n.AppLanguage
 import com.example.model.CoreEngineStatus
+import com.example.ui.theme.AppThemePalette
 import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.spec
 import com.example.vpn.HasuapVpnService
 import com.example.vpn.RootProbeStatus
 import com.example.vpn.RootSystemHelper
@@ -910,6 +918,7 @@ internal fun AppearanceSubScreen(
     rootStatus: RootProbeStatus,
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
+    onThemePaletteChange: (AppThemePalette) -> Unit = {},
     onDynamicColorChange: (Boolean) -> Unit,
     onUpdateStealth: ((StealthKeepAliveConfig) -> StealthKeepAliveConfig) -> Unit,
     onSetRootVpnIconHidden: (Boolean) -> Unit,
@@ -923,7 +932,6 @@ internal fun AppearanceSubScreen(
     val context = LocalContext.current
 
     var showLanguageDialog by remember { mutableStateOf(false) }
-    var showThemeDialog by remember { mutableStateOf(false) }
 
     if (showLanguageDialog) {
         AlertDialog(
@@ -961,51 +969,11 @@ internal fun AppearanceSubScreen(
         )
     }
 
-    if (showThemeDialog) {
-        val modes = listOf(
-            ThemeMode.SYSTEM to strings.themeSystem,
-            ThemeMode.LIGHT to strings.themeLight,
-            ThemeMode.DARK to strings.themeDark
-        )
-        AlertDialog(
-            onDismissRequest = { showThemeDialog = false },
-            title = { Text(strings.themeLabel) },
-            text = {
-                Column {
-                    modes.forEach { (mode, label) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    onThemeModeChange(mode)
-                                    showThemeDialog = false
-                                }
-                                .padding(horizontal = 8.dp, vertical = 10.dp)
-                                .testTag("appearance_theme_${mode.name.lowercase()}"),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = localPrefs.themeMode == mode,
-                                onClick = null
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(label, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showThemeDialog = false }) { Text(strings.cancel) }
-            }
-        )
-    }
-
-    val currentThemeLabel = when (localPrefs.themeMode) {
-        ThemeMode.SYSTEM -> strings.themeSystem
-        ThemeMode.LIGHT -> strings.themeLight
-        ThemeMode.DARK -> strings.themeDark
+    val systemDark = isSystemInDarkTheme()
+    val effectiveDark = when (localPrefs.themeMode) {
+        ThemeMode.SYSTEM -> systemDark
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -1026,7 +994,7 @@ internal fun AppearanceSubScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // 1. Тема и язык
+                // 1. Тема, цветовая палитра и язык
                 item {
                     SubScreenBlockCard(
                         title = strings.appearanceThemeSection,
@@ -1043,19 +1011,95 @@ internal fun AppearanceSubScreen(
                             testTag = "appearance_language_row"
                         )
                         HorizontalDivider(
-                            modifier = Modifier.padding(start = 54.dp, top = 4.dp, bottom = 4.dp),
+                            modifier = Modifier.padding(start = 54.dp, top = 6.dp, bottom = 10.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                         )
-                        AppearanceActionRow(
-                            icon = Icons.Outlined.Palette,
-                            iconBg = MaterialTheme.colorScheme.secondaryContainer,
-                            iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            title = strings.themeLabel,
-                            subtitle = currentThemeLabel,
-                            onClick = { showThemeDialog = true },
-                            testTag = "appearance_theme_row"
+
+                        // Theme Mode (System / Light / Dark)
+                        Text(
+                            text = strings.themeLabel,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
                         )
+                        Spacer(Modifier.height(8.dp))
+                        val themeModes = listOf(
+                            ThemeMode.SYSTEM to strings.themeSystem,
+                            ThemeMode.LIGHT to strings.themeLight,
+                            ThemeMode.DARK to strings.themeDark
+                        )
+                        SingleChoiceSegmentedButtonRow(
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            themeModes.forEachIndexed { idx, (mode, label) ->
+                                SegmentedButton(
+                                    selected = localPrefs.themeMode == mode,
+                                    onClick = { onThemeModeChange(mode) },
+                                    shape = SegmentedButtonDefaults.itemShape(idx, themeModes.size),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("appearance_theme_${mode.name.lowercase()}")
+                                ) {
+                                    Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+
+                        // Color Theme Palettes
+                        Text(
+                            text = strings.themePaletteLabel,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (localPrefs.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = strings.themePaletteDynamicNote,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        val dynamicActive = localPrefs.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AppThemePalette.entries.forEach { palette ->
+                                val selected = !dynamicActive && localPrefs.themePalette == palette
+                                val paletteName = when (palette) {
+                                    AppThemePalette.JADE -> strings.themePaletteJade
+                                    AppThemePalette.AMOLED -> strings.themePaletteAmoled
+                                    AppThemePalette.COBALT -> strings.themePaletteCobalt
+                                    AppThemePalette.AMBER -> strings.themePaletteAmber
+                                    AppThemePalette.VIOLET -> strings.themePaletteViolet
+                                    AppThemePalette.SAKURA -> strings.themePaletteSakura
+                                }
+                                val previewSpec = palette.spec()
+                                val previewScheme = if (effectiveDark || palette == AppThemePalette.AMOLED) {
+                                    previewSpec.darkScheme
+                                } else {
+                                    previewSpec.lightScheme
+                                }
+                                ThemePalettePreviewCard(
+                                    name = paletteName,
+                                    selected = selected,
+                                    bgColor = previewScheme.background,
+                                    surfaceColor = previewScheme.surfaceContainerHigh,
+                                    primaryColor = previewScheme.primary,
+                                    secondaryColor = previewScheme.secondaryContainer,
+                                    onSurfaceColor = previewScheme.onSurface,
+                                    onClick = { onThemePaletteChange(palette) },
+                                    modifier = Modifier.testTag("appearance_palette_${palette.key}")
+                                )
+                            }
+                        }
+
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            Spacer(Modifier.height(10.dp))
                             HorizontalDivider(
                                 modifier = Modifier.padding(start = 54.dp, top = 4.dp, bottom = 4.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
@@ -1285,6 +1329,135 @@ private fun AppearanceSwitchRow(
                 .minimumInteractiveComponentSize()
                 .testTag(testTag)
         )
+    }
+}
+
+@Composable
+private fun ThemePalettePreviewCard(
+    name: String,
+    selected: Boolean,
+    bgColor: Color,
+    surfaceColor: Color,
+    primaryColor: Color,
+    secondaryColor: Color,
+    onSurfaceColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        },
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            }
+        ),
+        modifier = modifier
+            .width(114.dp)
+            .heightIn(min = 104.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            // Mini app UI preview box
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(bgColor)
+                    .padding(7.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(34.dp)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(onSurfaceColor.copy(alpha = 0.72f))
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(primaryColor)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(22.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(surfaceColor)
+                            .padding(horizontal = 5.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(28.dp)
+                                .height(7.dp)
+                                .clip(RoundedCornerShape(3.5.dp))
+                                .background(primaryColor)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(secondaryColor)
+                        )
+                    }
+                }
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = primaryColor,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(16.dp)
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(primaryColor)
+                )
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 

@@ -103,12 +103,14 @@ import com.example.ui.theme.HasuapTheme
 import com.example.viewmodel.HasuapViewModel
 import com.example.vpn.HasuapQuickSettingsTileService
 import com.example.vpn.HasuapVpnService
+import com.example.vpn.RootSystemHelper
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -192,6 +194,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 HasuapTheme(
                     themeMode = localPrefs.themeMode,
+                    themePalette = localPrefs.themePalette,
                     dynamicColor = localPrefs.dynamicColor
                 ) {
                     CompositionLocalProvider(LocalStrings provides stringsFor(localPrefs.language)) {
@@ -435,6 +438,27 @@ private fun HasuapApp(
     ) { _ ->
         vm.requestToggleConnection { intent ->
             launchSafely { vpnPermissionLauncher.launch(intent) }
+        }
+    }
+
+    val batteryOptLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { _ -> }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            !RootSystemHelper.isIgnoringBatteryOptimizations(context)
+        ) {
+            val saved = prefsRepo.prefs.first()
+            if (!saved.batteryOptPrompted) {
+                prefsRepo.setBatteryOptPrompted(true)
+                val intent = RootSystemHelper.buildRequestBatteryOptimizationIntent(context)
+                runCatching {
+                    batteryOptLauncher.launch(intent)
+                }.onFailure {
+                    RootSystemHelper.openBatteryOptimizationSettings(context)
+                }
+            }
         }
     }
 
@@ -779,6 +803,7 @@ private fun HasuapApp(
                         onApplyRootOomNow = vm::applyRootOomProtectNow,
                         onLanguageChange = vm::setLanguage,
                         onThemeModeChange = vm::setThemeMode,
+                        onThemePaletteChange = vm::setThemePalette,
                         onDynamicColorChange = vm::setDynamicColor,
                         onOpenTileEditor = { tab -> tileEditorTab = tab },
                         onExportSingBoxJson = {

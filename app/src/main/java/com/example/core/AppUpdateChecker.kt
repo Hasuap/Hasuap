@@ -30,13 +30,13 @@ sealed interface AppUpdateState {
 
 /**
  * Checks GitHub Releases (`releases/latest` — latest stable release tag only)
- * for updates to https://github.com/Andreydr0id/Hasuap.
+ * for updates to https://github.com/Hasuap/Hasuap.
  */
 object AppUpdateChecker {
-    const val GITHUB_REPO_URL = "https://github.com/Andreydr0id/Hasuap"
-    const val GITHUB_RELEASES_PAGE = "https://github.com/Andreydr0id/Hasuap/releases/latest"
+    const val GITHUB_REPO_URL = "https://github.com/Hasuap/Hasuap"
+    const val GITHUB_RELEASES_PAGE = "https://github.com/Hasuap/Hasuap/releases/latest"
     const val GITHUB_LATEST_RELEASE_API =
-        "https://api.github.com/repos/Andreydr0id/Hasuap/releases/latest"
+        "https://api.github.com/repos/Hasuap/Hasuap/releases/latest"
 
     private const val MAX_RESPONSE_BYTES = 512 * 1024
 

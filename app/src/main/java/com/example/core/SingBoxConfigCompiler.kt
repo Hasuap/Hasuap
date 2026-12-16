@@ -66,7 +66,8 @@ object SingBoxConfigCompiler {
         overrideTunStack: String? = null,
         xraySocksPortsByProfileId: Map<String, Int> = emptyMap(),
         enableCacheFile: Boolean = true,
-        verifiedServiceIds: Set<String>? = null
+        verifiedServiceIds: Set<String>? = null,
+        redirectPort: Int = 0
     ): CompiledSingBoxResult {
         val warnings = mutableListOf<String>()
         val root = JSONObject()
@@ -178,6 +179,7 @@ object SingBoxConfigCompiler {
                 includeMixedInbound = effectiveMixedInbound,
                 mixedListenAddress = effectiveMixedListen,
                 mixedPort = effectiveMixedPort,
+                redirectPort = redirectPort,
                 overrideTunStack = overrideTunStack
             )
         )
@@ -689,6 +691,7 @@ object SingBoxConfigCompiler {
         includeMixedInbound: Boolean,
         mixedListenAddress: String,
         mixedPort: Int,
+        redirectPort: Int,
         overrideTunStack: String?
     ): JSONArray {
         val result = JSONArray()
@@ -733,6 +736,14 @@ object SingBoxConfigCompiler {
                 put("tag", "mixed-in")
                 put("listen", mixedListenAddress)
                 put("listen_port", mixedPort)
+            })
+        }
+        if (!includeTunInbound && redirectPort in 1024..65535 && redirectPort != mixedPort) {
+            result.put(JSONObject().apply {
+                put("type", "redirect")
+                put("tag", "redirect-in")
+                put("listen", "127.0.0.1")
+                put("listen_port", redirectPort)
             })
         }
         return result

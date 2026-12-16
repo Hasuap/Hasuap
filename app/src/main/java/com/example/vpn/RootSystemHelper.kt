@@ -5,8 +5,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import com.example.core.LiveLogBuffer
+import com.example.model.SplitTunnelMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
@@ -48,7 +50,19 @@ object RootSystemHelper {
         return runCatching { pm.isIgnoringBatteryOptimizations(context.packageName) }.getOrDefault(false)
     }
 
+    fun buildRequestBatteryOptimizationIntent(context: Context): Intent =
+        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.fromParts("package", context.packageName, null)
+        }
+
     fun openBatteryOptimizationSettings(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !isIgnoringBatteryOptimizations(context)) {
+            val direct = buildRequestBatteryOptimizationIntent(context)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { context.startActivity(direct) }.isSuccess) {
+                return true
+            }
+        }
         val primary = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (runCatching { context.startActivity(primary) }.isSuccess) {
@@ -131,6 +145,194 @@ object RootSystemHelper {
         )
     }
 
+    const val NAT_CHAIN_NAME = "HASUAP_PROXY"
+    const val QUIC_CHAIN_NAME = "HASUAP_QUIC"
+
+    fun resolveAppUids(
+        context: Context,
+        packageNames: List<String>,
+        excludeUid: Int = Process.myUid()
+    ): List<Int> {
+        val pm = context.packageManager
+        return packageNames.asSequence()
+            .map { it.trim() }
+            .filter { PACKAGE_REGEX.matches(it) }
+            .mapNotNull { pkg ->
+                runCatching { pm.getApplicationInfo(pkg, 0).uid }.getOrNull()
+            }
+            .filter { uid -> uid > 0 && uid != excludeUid }
+            .distinct()
+            .sorted()
+            .toList()
+    }
+
+    fun buildClearNatProxyCommands(): List<String> = listOf(
+        "iptables -t nat -D OUTPUT -p tcp -j $NAT_CHAIN_NAME 2>/dev/null || true",
+        "iptables -t nat -F $NAT_CHAIN_NAME 2>/dev/null || true",
+        "iptables -t nat -X $NAT_CHAIN_NAME 2>/dev/null || true",
+        "iptables -t filter -D OUTPUT -p udp --dport 443 -j $QUIC_CHAIN_NAME 2>/dev/null || true",
+        "iptables -t filter -F $QUIC_CHAIN_NAME 2>/dev/null || true",
+        "iptables -t filter -X $QUIC_CHAIN_NAME 2>/dev/null || true"
+    )
+
+    fun buildNatProxyCommands(
+        selfUid: Int,
+        redirectPort: Int,
+        splitMode: SplitTunnelMode,
+        targetUids: List<Int>
+    ): List<String> {
+        require(selfUid > 0) { "Invalid self UID" }
+        require(redirectPort in 1024..65535) { "Invalid redirect port" }
+
+        val cmds = buildClearNatProxyCommands().toMutableList()
+        if (splitMode == SplitTunnelMode.ALL) {
+            return cmds
+        }
+        val cleanUids = targetUids
+            .filter { uid -> uid > 0 && uid != selfUid && uid != 1051 }
+            .distinct()
+            .sorted()
+
+        if (splitMode == SplitTunnelMode.ONLY && cleanUids.isEmpty()) {
+            return cmds
+        }
+
+        cmds += "iptables -t nat -N $NAT_CHAIN_NAME"
+        cmds += "iptables -t nat -F $NAT_CHAIN_NAME"
+        cmds += "iptables -t nat -A $NAT_CHAIN_NAME -m owner --uid-owner $selfUid -j RETURN"
+        cmds += "iptables -t nat -A $NAT_CHAIN_NAME -m owner --uid-owner 0 -j RETURN"
+        cmds += "iptables -t nat -A $NAT_CHAIN_NAME -m owner --uid-owner 1051 -j RETURN"
+        cmds += "iptables -t nat -A $NAT_CHAIN_NAME -d 127.0.0.0/8 -j RETURN"
+        cmds += "iptables -t nat -A $NAT_CHAIN_NAME -d 10.0.0.0/8 -j RETURN"
+        cmds += "iptables -t nat -A $NAT_CHAIN_NAME -d 172.16.0.0/12 -j RETURN"
+        cmds += "iptables -t nat -A $NAT_CHAIN_NAME -d 192.168.0.0/16 -j RETURN"
+        cmds += "iptables -t nat -A $NAT_CHAIN_NAME -d 169.254.0.0/16 -j RETURN"
+        cmds += "iptables -t nat -A $NAT_CHAIN_NAME -d 224.0.0.0/4 -j RETURN"
+        cmds += "iptables -t nat -A $NAT_CHAIN_NAME -d 240.0.0.0/4 -j RETURN"
+
+        when (splitMode) {
+            SplitTunnelMode.BYPASS -> {
+                cleanUids.forEach { uid ->
+                    cmds += "iptables -t nat -A $NAT_CHAIN_NAME -m owner --uid-owner $uid -j RETURN"
+                }
+                cmds += "iptables -t nat -A $NAT_CHAIN_NAME -p tcp -j REDIRECT --to-ports $redirectPort"
+            }
+            SplitTunnelMode.ONLY -> {
+                cleanUids.forEach { uid ->
+                    cmds += "iptables -t nat -A $NAT_CHAIN_NAME -p tcp -m owner --uid-owner $uid -j REDIRECT --to-ports $redirectPort"
+                }
+            }
+            SplitTunnelMode.ALL -> Unit
+        }
+        cmds += "iptables -t nat -A OUTPUT -p tcp -j $NAT_CHAIN_NAME"
+        return cmds
+    }
+
+    fun buildQuicDropCommands(
+        selfUid: Int,
+        splitMode: SplitTunnelMode,
+        targetUids: List<Int>
+    ): List<String> {
+        if (selfUid <= 0 || splitMode == SplitTunnelMode.ALL) return emptyList()
+        val cleanUids = targetUids
+            .filter { uid -> uid > 0 && uid != selfUid && uid != 1051 }
+            .distinct()
+            .sorted()
+        if (splitMode == SplitTunnelMode.ONLY && cleanUids.isEmpty()) return emptyList()
+
+        val cmds = mutableListOf(
+            "iptables -t filter -N $QUIC_CHAIN_NAME",
+            "iptables -t filter -F $QUIC_CHAIN_NAME",
+            "iptables -t filter -A $QUIC_CHAIN_NAME -m owner --uid-owner $selfUid -j RETURN",
+            "iptables -t filter -A $QUIC_CHAIN_NAME -m owner --uid-owner 0 -j RETURN",
+            "iptables -t filter -A $QUIC_CHAIN_NAME -m owner --uid-owner 1051 -j RETURN",
+            "iptables -t filter -A $QUIC_CHAIN_NAME -d 127.0.0.0/8 -j RETURN",
+            "iptables -t filter -A $QUIC_CHAIN_NAME -d 10.0.0.0/8 -j RETURN",
+            "iptables -t filter -A $QUIC_CHAIN_NAME -d 172.16.0.0/12 -j RETURN",
+            "iptables -t filter -A $QUIC_CHAIN_NAME -d 192.168.0.0/16 -j RETURN"
+        )
+        when (splitMode) {
+            SplitTunnelMode.BYPASS -> {
+                cleanUids.forEach { uid ->
+                    cmds += "iptables -t filter -A $QUIC_CHAIN_NAME -m owner --uid-owner $uid -j RETURN"
+                }
+                cmds += "iptables -t filter -A $QUIC_CHAIN_NAME -p udp --dport 443 -j REJECT"
+            }
+            SplitTunnelMode.ONLY -> {
+                cleanUids.forEach { uid ->
+                    cmds += "iptables -t filter -A $QUIC_CHAIN_NAME -p udp --dport 443 -m owner --uid-owner $uid -j REJECT"
+                }
+            }
+            SplitTunnelMode.ALL -> Unit
+        }
+        cmds += "iptables -t filter -I OUTPUT -p udp --dport 443 -j $QUIC_CHAIN_NAME"
+        return cmds
+    }
+
+    fun applyRootProxyBlocking(
+        context: Context,
+        mixedPort: Int,
+        redirectPort: Int,
+        splitMode: SplitTunnelMode,
+        splitPackages: List<String>
+    ): RootActionResult {
+        if (mixedPort !in 1024..65535) {
+            return RootActionResult(false, "Invalid mixed port")
+        }
+        if (splitMode == SplitTunnelMode.ALL) {
+            runSu(buildClearNatProxyCommands().joinToString(" && "))
+            return applyGlobalHttpProxyBlocking(mixedPort)
+        }
+
+        // Split-tunneling active in Root Proxy mode: clear device-wide http_proxy so
+        // bypassed apps connect directly, and steer selected/remaining apps via NAT redirect.
+        runSu("settings put global http_proxy :0 ; settings delete global http_proxy")
+
+        if (redirectPort !in 1024..65535 || redirectPort == mixedPort) {
+            runSu(buildClearNatProxyCommands().joinToString(" && "))
+            return RootActionResult(false, "Invalid redirect port")
+        }
+
+        val selfUid = Process.myUid()
+        if (selfUid <= 0) {
+            return RootActionResult(false, "Invalid process UID")
+        }
+        val targetUids = resolveAppUids(context, splitPackages, excludeUid = selfUid)
+        val natCommands = buildNatProxyCommands(
+            selfUid = selfUid,
+            redirectPort = redirectPort,
+            splitMode = splitMode,
+            targetUids = targetUids
+        )
+        val (natOk, natOut) = runSu(natCommands.joinToString(" && "), timeoutMs = 5000L)
+        if (!natOk) {
+            LiveLogBuffer.w("Root", "NAT root proxy failed (${splitMode.key}): $natOut")
+            runSu(buildClearNatProxyCommands().joinToString(" && "))
+            if (targetUids.isEmpty() && splitMode == SplitTunnelMode.BYPASS) {
+                return applyGlobalHttpProxyBlocking(mixedPort)
+            }
+            return RootActionResult(false, natOut)
+        }
+
+        val quicCommands = buildQuicDropCommands(
+            selfUid = selfUid,
+            splitMode = splitMode,
+            targetUids = targetUids
+        )
+        if (quicCommands.isNotEmpty()) {
+            val (quicOk, quicOut) = runSu(quicCommands.joinToString(" && "), timeoutMs = 4000L)
+            if (!quicOk) {
+                LiveLogBuffer.d("Root", "Optional UDP/443 QUIC fallback rule skipped: $quicOut")
+            }
+        }
+
+        LiveLogBuffer.i(
+            "Root",
+            "Applied root NAT proxy -> 127.0.0.1:$redirectPort (mode=${splitMode.key}, uids=${targetUids.size})"
+        )
+        return RootActionResult(true, natOut)
+    }
+
     fun applyGlobalHttpProxyBlocking(port: Int): RootActionResult {
         if (port !in 1024..65535) {
             return RootActionResult(false, "Invalid port")
@@ -145,11 +347,12 @@ object RootSystemHelper {
     }
 
     fun clearGlobalHttpProxyBlocking(): RootActionResult {
-        val (ok, out) = runSu("settings put global http_proxy :0 && settings delete global http_proxy")
+        val clearNat = buildClearNatProxyCommands().joinToString(" ; ")
+        val (ok, out) = runSu("$clearNat ; settings put global http_proxy :0 && settings delete global http_proxy")
         if (ok) {
-            LiveLogBuffer.i("Root", "Cleared global HTTP proxy")
+            LiveLogBuffer.i("Root", "Cleared root proxy rules & global HTTP proxy")
         } else {
-            LiveLogBuffer.w("Root", "Failed to clear global HTTP proxy: $out")
+            LiveLogBuffer.w("Root", "Failed to clear root proxy: $out")
         }
         return RootActionResult(ok, out)
     }
@@ -265,7 +468,7 @@ object RootSystemHelper {
     }
 
     private fun runSu(command: String, timeoutMs: Long = 4000L): Pair<Boolean, String> {
-        var proc: Process? = null
+        var proc: java.lang.Process? = null
         return try {
             proc = ProcessBuilder("su", "-c", command)
                 .redirectErrorStream(true)
