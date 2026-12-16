@@ -107,6 +107,7 @@ import com.example.core.LatencyProber
 import com.example.data.CoreEnginePreference
 import com.example.data.TunnelMode
 import com.example.i18n.LocalStrings
+import com.example.model.AutoSelectStrategy
 import com.example.model.ConnectionState
 import com.example.model.CoreEngineStatus
 import com.example.model.CustomQuickTile
@@ -216,7 +217,8 @@ fun DashboardScreen(
     val activeSubscription = remember(activeSubId, subscriptions) {
         if (activeSubId == null) null else subscriptions.firstOrNull { it.id == activeSubId }
     }
-    val subscriptionNodes = remember(profiles, activeSubId) {
+    val isFastestStrategy = settings.autoSelectConfig.strategyEnum == AutoSelectStrategy.FASTEST
+    val subscriptionNodes = remember(profiles, activeSubId, isFastestStrategy) {
         val scoped = if (activeSubId != null) {
             profiles.filter { it.subscriptionId == activeSubId }
         } else {
@@ -232,6 +234,8 @@ fun DashboardScreen(
                         else -> 1
                     }
                 },
+                { if (isFastestStrategy && it.lastSpeedKbps > 0) 0 else 1 },
+                { if (isFastestStrategy && it.lastSpeedKbps > 0) -it.lastSpeedKbps else 0 },
                 {
                     when {
                         it.lastPingMs in 1..60000 -> it.lastPingMs
@@ -664,7 +668,9 @@ fun DashboardScreen(
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 onPingActiveServer()
                                             },
-                                            modifier = Modifier.testTag("active_node_ping_badge")
+                                            modifier = Modifier.testTag("active_node_ping_badge"),
+                                            speedKbps = activeProfile.lastSpeedKbps,
+                                            preferSpeedDisplay = isFastestStrategy
                                         )
                                     } else {
                                         Row(
@@ -880,7 +886,9 @@ fun DashboardScreen(
                                                             onPingSingle(node)
                                                         }
                                                     },
-                                                    modifier = Modifier.testTag("dashboard_sub_node_ping_${node.id}")
+                                                    modifier = Modifier.testTag("dashboard_sub_node_ping_${node.id}"),
+                                                    speedKbps = node.lastSpeedKbps,
+                                                    preferSpeedDisplay = isFastestStrategy
                                                 )
                                             }
                                         }

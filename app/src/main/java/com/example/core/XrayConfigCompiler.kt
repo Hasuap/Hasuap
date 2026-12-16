@@ -1,6 +1,7 @@
 package com.example.core
 
 import com.example.data.CoreEnginePreference
+import com.example.model.AutoSelectStrategy
 import com.example.model.ProtocolType
 import com.example.model.SecurityMode
 import com.example.model.SelectionMode
@@ -93,8 +94,30 @@ object XrayConfigCompiler {
             val rulesCfg = settings.autoSelectConfig
             val filtered = LatencyProber.filterAutoCandidates(supported, rulesCfg).ifEmpty { supported }
             val prefTokens = rulesCfg.preferredTokens()
-            filtered
-                .sortedWith(
+            val sorted = if (rulesCfg.strategyEnum == AutoSelectStrategy.FASTEST) {
+                filtered.sortedWith(
+                    compareBy<VpnProfile>(
+                        { p -> if (p.id == selectedProfileId) -1 else 0 },
+                        { p -> if (p.lowPriority) 1 else 0 },
+                        { p ->
+                            when {
+                                p.lastSpeedKbps > 0 -> 0
+                                p.lastSpeedKbps == ServerSpeedProber.SPEED_UNTESTED -> 1
+                                else -> 2
+                            }
+                        },
+                        { p -> if (p.lastSpeedKbps > 0) -p.lastSpeedKbps else 0 },
+                        { p ->
+                            when {
+                                p.lastPingMs in 1..60000 -> p.lastPingMs
+                                p.lastPingMs == -1 -> 90000
+                                else -> 99999
+                            }
+                        }
+                    )
+                )
+            } else {
+                filtered.sortedWith(
                     compareBy<VpnProfile>(
                         { p -> if (p.id == selectedProfileId) -1 else 0 },
                         { p ->
@@ -114,7 +137,8 @@ object XrayConfigCompiler {
                         }
                     )
                 )
-                .take(MAX_DELEGATED_NODES)
+            }
+            sorted.take(MAX_DELEGATED_NODES)
         }
 
         if (candidates.isEmpty()) return null

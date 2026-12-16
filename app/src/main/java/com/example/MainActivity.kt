@@ -37,11 +37,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -90,6 +88,7 @@ import com.example.data.LocalVaultRepository
 import com.example.data.PreferencesRepository
 import com.example.i18n.LocalStrings
 import com.example.i18n.stringsFor
+import com.example.model.AutoSelectStrategy
 import com.example.model.ConnectionState
 import com.example.model.UiState
 import com.example.ui.DashboardScreen
@@ -100,7 +99,6 @@ import com.example.ui.SettingsScreen
 import com.example.ui.SettingsSection
 import com.example.ui.TileEditorSheet
 import com.example.ui.TileEditorTab
-import com.example.ui.TuningScreen
 import com.example.ui.theme.HasuapTheme
 import com.example.viewmodel.HasuapViewModel
 import com.example.vpn.HasuapQuickSettingsTileService
@@ -522,7 +520,6 @@ private fun HasuapApp(
     val navTabs = listOf(
         NavTab("nav_home", strings.navHome, Icons.Rounded.Home, Icons.Outlined.Home),
         NavTab("nav_proxies", strings.navProxies, Icons.Rounded.Dns, Icons.Outlined.Dns),
-        NavTab("nav_tuning", strings.navTuning, Icons.Rounded.Tune, Icons.Outlined.Tune),
         NavTab("nav_settings", strings.navSettings, Icons.Rounded.Settings, Icons.Outlined.Settings)
     )
 
@@ -666,10 +663,14 @@ private fun HasuapApp(
                         },
                         onOpenQrScanner = { showDashboardQrScanner = true },
                         onOpenProxies = { selectedTab = 1 },
-                        onOpenTuning = { selectedTab = 2 },
+                        onOpenTuning = {
+                            requestedTuningTab = 0
+                            requestedSettingsSection = SettingsSection.TUNING
+                            selectedTab = 2
+                        },
                         onOpenAccount = {
                             requestedSettingsSection = SettingsSection.ACCOUNT
-                            selectedTab = 3
+                            selectedTab = 2
                         },
                         onToggleQuickTileId = { tileId ->
                             vm.toggleQuickTileById(tileId) { intent ->
@@ -696,10 +697,13 @@ private fun HasuapApp(
                         onRegisterWarp = vm::registerWarpAccount,
                         onOpenWarpSettings = {
                             requestedTuningTab = 2
+                            requestedSettingsSection = SettingsSection.TUNING
                             selectedTab = 2
                         },
                         onPingAll = vm::pingAllProfiles,
                         onPingSingle = vm::pingSingle,
+                        onMeasureSpeedSingle = vm::measureSpeedSingle,
+                        isFastestStrategy = settings.autoSelectConfig.strategyEnum == AutoSelectStrategy.FASTEST,
                         onOpenServicePicker = { vm.openServicePicker() },
                         onToggleFavorite = vm::toggleFavorite,
                         onToggleLowPriority = vm::toggleLowPriority,
@@ -722,22 +726,7 @@ private fun HasuapApp(
                         modifier = Modifier.weight(1f)
                     )
 
-                    2 -> TuningScreen(
-                        settings = settings,
-                        isRegisteringWarp = isRegisteringWarp,
-                        isScanningWarp = isScanningWarp,
-                        warpScanResults = warpScanResults,
-                        onApplyPreset = vm::applyIncyPreset,
-                        onUpdateSettings = vm::updateSettings,
-                        onRegisterWarp = vm::registerWarpAccount,
-                        onScanWarpEndpoints = vm::scanWarpEndpoints,
-                        onSaveWarpAsNode = vm::saveWarpAsNode,
-                        requestedTab = requestedTuningTab,
-                        onConsumeRequestedTab = { requestedTuningTab = null },
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    3 -> SettingsScreen(
+                    2 -> SettingsScreen(
                         user = user,
                         localPrefs = localPrefs,
                         settings = settings,
@@ -763,6 +752,7 @@ private fun HasuapApp(
                             }
                         },
                         onPingAll = vm::pingAllProfiles,
+                        onMeasureDownloadSpeeds = vm::measureAllDownloadSpeeds,
                         onAddRule = vm::addRoutingRule,
                         onToggleRule = vm::toggleRoutingRule,
                         onDeleteRule = vm::deleteRoutingRule,
@@ -790,6 +780,7 @@ private fun HasuapApp(
                         onLanguageChange = vm::setLanguage,
                         onThemeModeChange = vm::setThemeMode,
                         onDynamicColorChange = vm::setDynamicColor,
+                        onOpenTileEditor = { tab -> tileEditorTab = tab },
                         onExportSingBoxJson = {
                             launchSafely { exportJsonLauncher.launch("hasuap-singbox-$dateStamp.json") }
                         },
@@ -820,6 +811,15 @@ private fun HasuapApp(
                         onNotify = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
                         updateState = updateState,
                         onCheckForUpdates = { vm.checkForUpdates(manual = true) },
+                        isRegisteringWarp = isRegisteringWarp,
+                        isScanningWarp = isScanningWarp,
+                        warpScanResults = warpScanResults,
+                        requestedTuningTab = requestedTuningTab,
+                        onConsumeRequestedTuningTab = { requestedTuningTab = null },
+                        onApplyPreset = vm::applyIncyPreset,
+                        onRegisterWarp = vm::registerWarpAccount,
+                        onScanWarpEndpoints = vm::scanWarpEndpoints,
+                        onSaveWarpAsNode = vm::saveWarpAsNode,
                         modifier = Modifier.weight(1f)
                     )
                 }

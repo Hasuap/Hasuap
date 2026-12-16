@@ -1,6 +1,7 @@
 package com.example.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -39,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -52,16 +56,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.LatencyProber
+import com.example.core.ServerSpeedProber
 import com.example.core.ServiceReachabilityChecker
 import com.example.data.LocalAppPrefs
 import com.example.i18n.LocalStrings
 import com.example.model.AutoSelectConfig
+import com.example.model.AutoSelectStrategy
 import com.example.model.CustomServiceTile
 import com.example.model.SelectionMode
 import com.example.model.TunnelSettings
@@ -79,6 +86,7 @@ internal fun AutoSelectSettingsSubScreen(
     pingAutoRefreshEnabled: Boolean = true,
     pingAutoRefreshMinutes: Int = LocalAppPrefs.DEFAULT_PING_AUTO_REFRESH_MIN,
     onPingAll: () -> Unit,
+    onMeasureDownloadSpeeds: () -> Unit = onPingAll,
     onSaveAutoSelectSettings: ((TunnelSettings) -> TunnelSettings) -> Unit,
     onSavePingAutoRefresh: (Boolean, Int) -> Unit = { _, _ -> },
     onAutoPickForService: (serviceId: String, customUrl: String) -> Unit = { _, _ -> },
@@ -93,6 +101,7 @@ internal fun AutoSelectSettingsSubScreen(
     var urlTestTolStr by remember(settings.urlTestToleranceMs) { mutableStateOf(settings.urlTestToleranceMs.toString()) }
 
     val rules = settings.autoSelectConfig
+    var strategy by remember(rules.strategyEnum) { mutableStateOf(rules.strategyEnum) }
     var fallbackTolStr by remember(rules.fallbackToleranceMs) { mutableStateOf(rules.fallbackToleranceMs.toString()) }
     var maxPingStr by remember(rules.maxPingMs) { mutableStateOf(rules.maxPingMs.toString()) }
     var autoProbeOnConnect by remember(rules.autoProbeOnConnect) { mutableStateOf(rules.autoProbeOnConnect) }
@@ -115,6 +124,7 @@ internal fun AutoSelectSettingsSubScreen(
         endpoint,
         intervalStr,
         urlTestTolStr,
+        strategy,
         fallbackTolStr,
         maxPingStr,
         autoProbeOnConnect,
@@ -131,6 +141,7 @@ internal fun AutoSelectSettingsSubScreen(
             urlTestIntervalSec = intervalStr.toIntOrNull()?.coerceIn(30, 86400) ?: 300,
             urlTestToleranceMs = urlTestTolStr.toIntOrNull()?.coerceIn(10, 5000) ?: 50,
             autoSelectConfig = AutoSelectConfig(
+                strategy = strategy.key,
                 preferFavorites = preferFavorites,
                 fallbackSortByPing = fallbackSortByPing,
                 fallbackToleranceMs = fallbackTolStr.toIntOrNull()?.coerceIn(50, 5000) ?: 300,
@@ -147,6 +158,12 @@ internal fun AutoSelectSettingsSubScreen(
                 }
             )
         )
+    }
+
+    val activeStrategyLabel = when (strategy) {
+        AutoSelectStrategy.DEFAULT -> strings.autoSelectStrategyDefaultTitle
+        AutoSelectStrategy.HIDDIFY -> strings.autoSelectStrategyHiddifyTitle
+        AutoSelectStrategy.FASTEST -> strings.autoSelectStrategyFastestTitle
     }
 
     val resolvedServiceTarget = remember(draftSettings.autoSelectConfig, customServiceTiles) {
@@ -214,6 +231,7 @@ internal fun AutoSelectSettingsSubScreen(
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(22.dp)
                             )
+                            val isFastestStrategy = strategy == AutoSelectStrategy.FASTEST
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = strings.autoSelectPreviewTitle,
@@ -226,6 +244,15 @@ internal fun AutoSelectSettingsSubScreen(
                                         previewWinner.lastPingMs == LatencyProber.PING_TIMEOUT -> strings.pingTimeout
                                         else -> strings.pingUntested
                                     }
+                                    val speedText = when {
+                                        previewWinner.lastSpeedKbps > 0 -> ServerSpeedProber.formatSpeed(
+                                            previewWinner.lastSpeedKbps,
+                                            strings.speedUnitMbps,
+                                            strings.speedUnitKbps
+                                        )
+                                        previewWinner.lastSpeedKbps == ServerSpeedProber.SPEED_FAILED -> strings.speedTestFailed
+                                        else -> strings.autoSelectSpeedUntestedHint
+                                    }
                                     Text(
                                         text = previewWinner.name,
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
@@ -235,7 +262,11 @@ internal fun AutoSelectSettingsSubScreen(
                                     )
                                     Text(
                                         text = buildString {
-                                            append("${previewWinner.protocol.uppercase()} • $pingText • $eligibleCount/${profiles.size}")
+                                            append("$activeStrategyLabel • ${previewWinner.protocol.uppercase()}")
+                                            if (isFastestStrategy) {
+                                                append(" • $speedText")
+                                            }
+                                            append(" • $pingText • $eligibleCount/${profiles.size}")
                                             if (resolvedServiceTarget != null) {
                                                 append(" • ")
                                                 append(String.format(strings.autoSelectServiceActiveSummary, resolvedServiceTarget.name))
@@ -253,7 +284,9 @@ internal fun AutoSelectSettingsSubScreen(
                                 }
                             }
                             OutlinedButton(
-                                onClick = onPingAll,
+                                onClick = {
+                                    if (isFastestStrategy) onMeasureDownloadSpeeds() else onPingAll()
+                                },
                                 enabled = !isPingingAll && profiles.isNotEmpty(),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
@@ -271,7 +304,97 @@ internal fun AutoSelectSettingsSubScreen(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(Modifier.width(6.dp))
-                                    Text(strings.autoSelectPingNow, maxLines = 1, softWrap = false)
+                                    Text(
+                                        text = if (isFastestStrategy) strings.autoSelectMeasureSpeedNow else strings.autoSelectPingNow,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Auto-selection Strategy selector
+                item {
+                    val strategyOptions = listOf(
+                        Triple(
+                            AutoSelectStrategy.DEFAULT,
+                            strings.autoSelectStrategyDefaultTitle,
+                            strings.autoSelectStrategyDefaultDesc
+                        ),
+                        Triple(
+                            AutoSelectStrategy.HIDDIFY,
+                            strings.autoSelectStrategyHiddifyTitle,
+                            strings.autoSelectStrategyHiddifyDesc
+                        ),
+                        Triple(
+                            AutoSelectStrategy.FASTEST,
+                            strings.autoSelectStrategyFastestTitle,
+                            strings.autoSelectStrategyFastestDesc
+                        )
+                    )
+                    SubScreenBlockCard(title = strings.autoSelectStrategySection) {
+                        Spacer(Modifier.height(10.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .selectableGroup(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            strategyOptions.forEach { (option, title, description) ->
+                                val selected = strategy == option
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                    },
+                                    border = BorderStroke(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                        }
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .selectable(
+                                            selected = selected,
+                                            onClick = { strategy = option },
+                                            role = Role.RadioButton
+                                        )
+                                        .testTag("autoselect_strategy_${option.key}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        RadioButton(
+                                            selected = selected,
+                                            onClick = null
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = title,
+                                                style = MaterialTheme.typography.bodyLarge.copy(
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = description,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -709,6 +832,7 @@ internal fun AutoSelectSettingsSubScreen(
                                 endpoint = "https://www.gstatic.com/generate_204"
                                 intervalStr = "300"
                                 urlTestTolStr = "50"
+                                strategy = AutoSelectStrategy.DEFAULT
                                 fallbackTolStr = "300"
                                 maxPingStr = "0"
                                 autoProbeOnConnect = true

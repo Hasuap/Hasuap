@@ -23,6 +23,8 @@ interface HasuapDataRepository {
     suspend fun updateProfile(profile: VpnProfile): Result<Unit>
     suspend fun updateProfilePing(profileId: String, pingMs: Int): Result<Unit>
     suspend fun updateProfilePingsBatch(pings: Map<String, Int>): Result<Unit>
+    suspend fun updateProfileSpeed(profileId: String, speedKbps: Int): Result<Unit>
+    suspend fun updateProfileSpeedsBatch(speeds: Map<String, Int>): Result<Unit>
     suspend fun toggleFavorite(profileId: String, favorite: Boolean): Result<Unit>
     suspend fun setLowPriority(profileId: String, lowPriority: Boolean): Result<Unit>
     suspend fun deleteProfile(profileId: String): Result<Unit>

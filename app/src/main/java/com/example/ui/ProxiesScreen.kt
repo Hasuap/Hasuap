@@ -101,6 +101,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.ServerSpeedProber
 import com.example.core.SingBoxConfigCompiler
 import com.example.core.UriParser
 import com.example.i18n.LocalStrings
@@ -132,6 +133,8 @@ fun ProxiesScreen(
     onOpenWarpSettings: () -> Unit,
     onPingAll: () -> Unit,
     onPingSingle: (VpnProfile) -> Unit,
+    onMeasureSpeedSingle: (VpnProfile) -> Unit = onPingSingle,
+    isFastestStrategy: Boolean = false,
     onOpenServicePicker: () -> Unit,
     onToggleFavorite: (VpnProfile) -> Unit,
     onToggleLowPriority: (VpnProfile) -> Unit,
@@ -200,7 +203,7 @@ fun ProxiesScreen(
         }
     }
 
-    val filteredProfiles = remember(profiles, searchQuery, activeFilter, sortBy) {
+    val filteredProfiles = remember(profiles, searchQuery, activeFilter, sortBy, isFastestStrategy) {
         val q = searchQuery.trim().lowercase()
         profiles
             .filter { p ->
@@ -227,6 +230,8 @@ fun ProxiesScreen(
                                 else -> 1
                             }
                         },
+                        { if (isFastestStrategy && it.lastSpeedKbps > 0) 0 else 1 },
+                        { if (isFastestStrategy && it.lastSpeedKbps > 0) -it.lastSpeedKbps else 0 },
                         {
                             when {
                                 it.lastPingMs in 1..60000 -> it.lastPingMs
@@ -471,8 +476,10 @@ fun ProxiesScreen(
                                             profile = profile,
                                             selected = !isPureWarp && profile.id == activeProfileId,
                                             isPinging = profile.id in pingingIds,
+                                            preferSpeedDisplay = isFastestStrategy,
                                             onClick = { onSelectProfile(profile) },
                                             onPing = { onPingSingle(profile) },
+                                            onMeasureSpeed = { onMeasureSpeedSingle(profile) },
                                             onToggleFav = { onToggleFavorite(profile) },
                                             onToggleLowPriority = { onToggleLowPriority(profile) },
                                             onEdit = { editingProfile = profile },
@@ -849,8 +856,10 @@ private fun ProfileNodeCard(
     profile: VpnProfile,
     selected: Boolean,
     isPinging: Boolean,
+    preferSpeedDisplay: Boolean = false,
     onClick: () -> Unit,
     onPing: () -> Unit,
+    onMeasureSpeed: () -> Unit = onPing,
     onToggleFav: () -> Unit,
     onToggleLowPriority: () -> Unit,
     onEdit: () -> Unit,
@@ -943,6 +952,16 @@ private fun ProfileNodeCard(
                         if (profile.sni.isNotBlank() && profile.sni != profile.address) {
                             append(" • ${profile.sni}")
                         }
+                        if (profile.lastSpeedKbps > 0 && !preferSpeedDisplay) {
+                            append(" • ")
+                            append(
+                                ServerSpeedProber.formatSpeed(
+                                    profile.lastSpeedKbps,
+                                    strings.speedUnitMbps,
+                                    strings.speedUnitKbps
+                                )
+                            )
+                        }
                     },
                     style = MonoTextStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -954,7 +973,9 @@ private fun ProfileNodeCard(
             PingBadge(
                 pingMs = profile.lastPingMs,
                 isTesting = isPinging,
-                modifier = Modifier.padding(horizontal = 4.dp)
+                modifier = Modifier.padding(horizontal = 4.dp),
+                speedKbps = profile.lastSpeedKbps,
+                preferSpeedDisplay = preferSpeedDisplay
             )
 
             IconButton(onClick = onToggleFav) {
@@ -982,6 +1003,12 @@ private fun ProfileNodeCard(
                         leadingIcon = { Icon(Icons.Rounded.Speed, contentDescription = null) },
                         text = { Text(strings.ping) },
                         onClick = { menuExpanded = false; onPing() }
+                    )
+                    DropdownMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.Speed, contentDescription = null) },
+                        text = { Text(strings.speedTestAction) },
+                        onClick = { menuExpanded = false; onMeasureSpeed() },
+                        modifier = Modifier.testTag("profile_node_speed_test_${profile.id}")
                     )
                     DropdownMenuItem(
                         leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },

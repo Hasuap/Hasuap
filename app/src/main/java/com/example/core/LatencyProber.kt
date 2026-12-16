@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import com.example.model.AutoSelectConfig
+import com.example.model.AutoSelectStrategy
 import com.example.model.SecurityMode
 import com.example.model.SelectionMode
 import com.example.model.TunnelSettings
@@ -358,7 +359,30 @@ object LatencyProber {
         }
 
         val rules = settings.autoSelectConfig
+        val strategy = rules.strategyEnum
         val filtered = filterAutoCandidates(profiles, rules)
+
+        if (strategy == AutoSelectStrategy.FASTEST) {
+            val nonLowAll = filtered.filterNot { it.lowPriority }.ifEmpty { filtered }
+            val speedMeasured = nonLowAll.filter { it.lastSpeedKbps > 0 }
+            if (speedMeasured.isNotEmpty()) {
+                return speedMeasured.maxWithOrNull(
+                    compareBy<VpnProfile>(
+                        { it.lastSpeedKbps },
+                        { if (it.lastPingMs > 0) -it.lastPingMs else Int.MIN_VALUE }
+                    )
+                )
+            }
+            val reachableByPing = nonLowAll.filter { it.lastPingMs > 0 && it.lastSpeedKbps != ServerSpeedProber.SPEED_FAILED }
+                .ifEmpty { nonLowAll.filter { it.lastPingMs > 0 } }
+            if (reachableByPing.isNotEmpty()) {
+                return reachableByPing.minBy { it.lastPingMs }
+            }
+            return nonLowAll.firstOrNull { it.lastSpeedKbps != ServerSpeedProber.SPEED_FAILED }
+                ?: nonLowAll.firstOrNull()
+                ?: profiles.first()
+        }
+
         val reachable = filtered.filter { it.lastPingMs > 0 }
         if (reachable.isEmpty()) {
             val prioritized = prioritizeAutoCandidates(filtered, rules)
@@ -374,6 +398,7 @@ object LatencyProber {
         if (nonLow.isNotEmpty()) {
             pool = nonLow
         }
+
         if (rules.preferFavorites) {
             val favs = pool.filter { it.favorite }
             if (favs.isNotEmpty()) pool = favs
@@ -398,13 +423,14 @@ object LatencyProber {
                 }
             }
             SelectionMode.FALLBACK -> {
-                val ordered = if (rules.fallbackSortByPing) {
+                val sortByPing = strategy == AutoSelectStrategy.HIDDIFY || rules.fallbackSortByPing
+                val ordered = if (sortByPing) {
                     pool.sortedBy { it.lastPingMs }
                 } else {
                     pool
                 }
                 val primary = ordered.first()
-                if (rules.fallbackSortByPing &&
+                if (sortByPing &&
                     currentInPool != null &&
                     (currentInPool.lastPingMs - primary.lastPingMs) <= rules.fallbackToleranceMs.coerceIn(50, 5000)
                 ) {

@@ -303,6 +303,55 @@ class FirestoreRepository(private val db: FirebaseFirestore) : HasuapDataReposit
         }
     }
 
+    override suspend fun updateProfileSpeed(profileId: String, speedKbps: Int): Result<Unit> {
+        var path = "users/unauthenticated/profiles/$profileId"
+        return try {
+            val uid = requireUserId()
+            if (profileId.isBlank()) return Result.success(Unit)
+            val ref = profilesCol(uid).document(profileId)
+            path = ref.path
+            ref.update(
+                mapOf(
+                    "lastSpeedKbps" to speedKbps.coerceIn(-2, 10_000_000),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateProfileSpeedsBatch(speeds: Map<String, Int>): Result<Unit> {
+        var path = "users/unauthenticated/profiles"
+        return try {
+            val uid = requireUserId()
+            path = "users/$uid/profiles"
+            speeds.entries.filter { it.key.isNotBlank() }.chunked(400).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { (id, kbps) ->
+                    batch.update(
+                        profilesCol(uid).document(id),
+                        mapOf(
+                            "lastSpeedKbps" to kbps.coerceIn(-2, 10_000_000),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                batch.commit().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun toggleFavorite(profileId: String, favorite: Boolean): Result<Unit> {
         var path = "users/unauthenticated/profiles/$profileId"
         return try {

@@ -233,6 +233,24 @@ class LocalVaultRepository private constructor(vaultDir: File) : HasuapDataRepos
         ) to Unit
     }
 
+    override suspend fun updateProfileSpeed(profileId: String, speedKbps: Int): Result<Unit> = mutate { snap ->
+        if (profileId.isBlank()) return@mutate snap to Unit
+        val clamped = speedKbps.coerceIn(-2, 10_000_000)
+        snap.copy(
+            profiles = snap.profiles.map { if (it.id == profileId) it.copy(lastSpeedKbps = clamped) else it }
+        ) to Unit
+    }
+
+    override suspend fun updateProfileSpeedsBatch(speeds: Map<String, Int>): Result<Unit> = mutate { snap ->
+        if (speeds.isEmpty()) return@mutate snap to Unit
+        snap.copy(
+            profiles = snap.profiles.map { p ->
+                val kbps = speeds[p.id]
+                if (kbps != null) p.copy(lastSpeedKbps = kbps.coerceIn(-2, 10_000_000)) else p
+            }
+        ) to Unit
+    }
+
     override suspend fun toggleFavorite(profileId: String, favorite: Boolean): Result<Unit> = mutate { snap ->
         require(profileId.isNotBlank())
         snap.copy(
@@ -369,7 +387,8 @@ class LocalVaultRepository private constructor(vaultDir: File) : HasuapDataRepos
             name = p.name.trim().ifEmpty { "${p.address.trim()}:${p.port}" }.take(160),
             address = p.address.trim().take(255),
             port = p.port.coerceIn(1, 65535),
-            lastPingMs = p.lastPingMs.coerceIn(-2, 60000)
+            lastPingMs = p.lastPingMs.coerceIn(-2, 60000),
+            lastSpeedKbps = p.lastSpeedKbps.coerceIn(-2, 10_000_000)
         )
         return if (clean.rawUri.isBlank()) clean.copy(rawUri = UriParser.buildUri(clean).take(4096)) else clean
     }
@@ -461,6 +480,7 @@ class LocalVaultRepository private constructor(vaultDir: File) : HasuapDataRepos
         put("favorite", p.favorite)
         put("lowPriority", p.lowPriority)
         put("lastPingMs", p.lastPingMs)
+        put("lastSpeedKbps", p.lastSpeedKbps)
     }
 
     private fun parseProfiles(arr: JSONArray?): List<VpnProfile> {
@@ -505,7 +525,8 @@ class LocalVaultRepository private constructor(vaultDir: File) : HasuapDataRepos
                     rawUri = o.optString("rawUri"),
                     favorite = o.optBoolean("favorite", false),
                     lowPriority = o.optBoolean("lowPriority", false),
-                    lastPingMs = o.optInt("lastPingMs", -1)
+                    lastPingMs = o.optInt("lastPingMs", -1),
+                    lastSpeedKbps = o.optInt("lastSpeedKbps", -1)
                 )
             }.getOrNull()
         }

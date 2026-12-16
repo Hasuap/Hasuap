@@ -1,5 +1,6 @@
 package com.example.core
 
+import com.example.model.AutoSelectStrategy
 import com.example.model.Ipv6Mode
 import com.example.model.ProtocolType
 import com.example.model.RoutingRule
@@ -217,9 +218,10 @@ object SingBoxConfigCompiler {
             put("interrupt_exist_connections", true)
         })
 
-        // Hiddify-style UrlTest Auto-Select ("auto") & Fallback ("fallback")
+        // UrlTest Auto-Select ("auto") & Fallback ("fallback") according to active strategy
         if (hasNodes) {
             val rulesCfg = settings.autoSelectConfig
+            val strategy = rulesCfg.strategyEnum
             val validProfiles = profiles.filter { it.id in profileTagById }
             val serviceScoped = if (!verifiedServiceIds.isNullOrEmpty()) {
                 validProfiles.filter { it.id in verifiedServiceIds }.ifEmpty { validProfiles }
@@ -229,29 +231,59 @@ object SingBoxConfigCompiler {
             val filteredCandidates = LatencyProber.filterAutoCandidates(serviceScoped, rulesCfg)
                 .ifEmpty { serviceScoped }
 
+            fun latencyRank(p: VpnProfile): Int = when {
+                p.lastPingMs in 1..60000 -> p.lastPingMs
+                p.lastPingMs == LatencyProber.PING_UNTESTED -> 90000
+                else -> 99999
+            }
+
+            fun speedComparator(): Comparator<VpnProfile> = compareBy<VpnProfile>(
+                { p ->
+                    when {
+                        p.lastSpeedKbps > 0 -> 0
+                        p.lastSpeedKbps == ServerSpeedProber.SPEED_UNTESTED -> 1
+                        else -> 2
+                    }
+                },
+                { p -> if (p.lastSpeedKbps > 0) -p.lastSpeedKbps else 0 },
+                ::latencyRank
+            )
+
             var autoPool = filteredCandidates
             val nonLowAuto = autoPool.filterNot { it.lowPriority }
             if (nonLowAuto.isNotEmpty()) {
                 autoPool = nonLowAuto
             }
-            if (rulesCfg.preferFavorites) {
-                val favs = autoPool.filter { it.favorite && it.lastPingMs != LatencyProber.PING_TIMEOUT }
-                    .ifEmpty { autoPool.filter { it.favorite } }
-                if (favs.isNotEmpty()) autoPool = favs
-            }
             val prefTokens = rulesCfg.preferredTokens()
-            if (prefTokens.isNotEmpty()) {
-                val regionPool = autoPool.filter {
-                    LatencyProber.matchesAnyToken(it, prefTokens) && it.lastPingMs != LatencyProber.PING_TIMEOUT
-                }.ifEmpty {
-                    autoPool.filter { LatencyProber.matchesAnyToken(it, prefTokens) }
+            if (strategy != AutoSelectStrategy.FASTEST) {
+                if (rulesCfg.preferFavorites) {
+                    val favs = autoPool.filter { it.favorite && it.lastPingMs != LatencyProber.PING_TIMEOUT }
+                        .ifEmpty { autoPool.filter { it.favorite } }
+                    if (favs.isNotEmpty()) autoPool = favs
                 }
-                if (regionPool.isNotEmpty()) autoPool = regionPool
+                if (prefTokens.isNotEmpty()) {
+                    val regionPool = autoPool.filter {
+                        LatencyProber.matchesAnyToken(it, prefTokens) && it.lastPingMs != LatencyProber.PING_TIMEOUT
+                    }.ifEmpty {
+                        autoPool.filter { LatencyProber.matchesAnyToken(it, prefTokens) }
+                    }
+                    if (regionPool.isNotEmpty()) autoPool = regionPool
+                }
+            }
+            autoPool = when (strategy) {
+                AutoSelectStrategy.FASTEST -> autoPool.sortedWith(speedComparator())
+                AutoSelectStrategy.HIDDIFY -> autoPool.sortedBy(::latencyRank)
+                AutoSelectStrategy.DEFAULT -> autoPool
             }
 
             val autoTags = autoPool.mapNotNull { profileTagById[it.id] }.ifEmpty { nodeTags }
             val endpointUrl = settings.urlTestEndpoint.ifBlank { "https://www.gstatic.com/generate_204" }
             val intervalStr = "${settings.urlTestIntervalSec.coerceIn(30, 86400)}s"
+            val autoTolerance = if (strategy == AutoSelectStrategy.FASTEST) {
+                1
+            } else {
+                settings.urlTestToleranceMs.coerceIn(10, 5000)
+            }
 
             outbounds.put(JSONObject().apply {
                 put("type", "urltest")
@@ -259,35 +291,59 @@ object SingBoxConfigCompiler {
                 put("outbounds", JSONArray(autoTags))
                 put("url", endpointUrl)
                 put("interval", intervalStr)
-                put("tolerance", settings.urlTestToleranceMs.coerceIn(10, 5000))
+                put("tolerance", autoTolerance)
                 put("idle_timeout", "30m")
                 put("interrupt_exist_connections", rulesCfg.interruptConnectionsOnSwitch)
             })
 
             if (settings.selectionModeEnum == SelectionMode.FALLBACK) {
-                val prioritized = LatencyProber.prioritizeAutoCandidates(filteredCandidates, rulesCfg)
-                val orderedFallback = if (rulesCfg.fallbackSortByPing) {
-                    prioritized.sortedWith(
-                        compareBy<VpnProfile>(
-                            { p ->
-                                when {
-                                    p.lowPriority -> 2
-                                    rulesCfg.preferFavorites && p.favorite -> 0
-                                    else -> 1
-                                }
-                            },
-                            { p -> if (prefTokens.isNotEmpty() && LatencyProber.matchesAnyToken(p, prefTokens)) 0 else 1 },
-                            { p ->
-                                when {
-                                    p.lastPingMs in 1..60000 -> p.lastPingMs
-                                    p.lastPingMs == -1 -> 90000
-                                    else -> 99999
-                                }
-                            }
+                val orderedFallback = when (strategy) {
+                    AutoSelectStrategy.FASTEST -> {
+                        val nonLowFallback = filteredCandidates.filterNot { it.lowPriority }
+                            .ifEmpty { filteredCandidates }
+                        nonLowFallback.sortedWith(speedComparator())
+                    }
+                    AutoSelectStrategy.HIDDIFY -> {
+                        val prioritized = LatencyProber.prioritizeAutoCandidates(filteredCandidates, rulesCfg)
+                        prioritized.sortedWith(
+                            compareBy<VpnProfile>(
+                                { p ->
+                                    when {
+                                        p.lowPriority -> 2
+                                        rulesCfg.preferFavorites && p.favorite -> 0
+                                        else -> 1
+                                    }
+                                },
+                                { p -> if (prefTokens.isNotEmpty() && LatencyProber.matchesAnyToken(p, prefTokens)) 0 else 1 },
+                                ::latencyRank
+                            )
                         )
-                    )
+                    }
+                    AutoSelectStrategy.DEFAULT -> {
+                        val prioritized = LatencyProber.prioritizeAutoCandidates(filteredCandidates, rulesCfg)
+                        if (rulesCfg.fallbackSortByPing) {
+                            prioritized.sortedWith(
+                                compareBy<VpnProfile>(
+                                    { p ->
+                                        when {
+                                            p.lowPriority -> 2
+                                            rulesCfg.preferFavorites && p.favorite -> 0
+                                            else -> 1
+                                        }
+                                    },
+                                    { p -> if (prefTokens.isNotEmpty() && LatencyProber.matchesAnyToken(p, prefTokens)) 0 else 1 },
+                                    ::latencyRank
+                                )
+                            )
+                        } else {
+                            prioritized
+                        }
+                    }
+                }
+                val fallbackTolerance = if (strategy == AutoSelectStrategy.FASTEST) {
+                    1
                 } else {
-                    prioritized
+                    rulesCfg.fallbackToleranceMs.coerceIn(50, 5000)
                 }
                 val orderedTags = orderedFallback
                     .mapNotNull { profileTagById[it.id] }
@@ -298,7 +354,7 @@ object SingBoxConfigCompiler {
                     put("outbounds", JSONArray(orderedTags))
                     put("url", endpointUrl)
                     put("interval", intervalStr)
-                    put("tolerance", rulesCfg.fallbackToleranceMs.coerceIn(50, 5000))
+                    put("tolerance", fallbackTolerance)
                     put("interrupt_exist_connections", rulesCfg.interruptConnectionsOnSwitch)
                 })
             }

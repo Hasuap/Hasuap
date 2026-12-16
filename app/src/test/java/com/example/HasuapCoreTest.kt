@@ -21,6 +21,7 @@ import com.example.data.LocalVaultRepository
 import com.example.data.LocalVaultSnapshot
 import com.example.data.PreferencesRepository
 import com.example.model.AutoSelectConfig
+import com.example.model.AutoSelectStrategy
 import com.example.model.CustomQuickActionType
 import com.example.model.CustomQuickTile
 import com.example.model.CustomServiceTile
@@ -916,6 +917,42 @@ class HasuapCoreTest {
         }
         assertEquals("DE Frankfurt", fbList.first())
         assertFalse("INFO Expire 2026" in fbList)
+
+        // FASTEST strategy skips favorite/region filtering, sorts by download speed, and sets tolerance = 1
+        val fastestProfiles = all.map {
+            when (it.id) {
+                "n_nl" -> it.copy(lastSpeedKbps = 82_000)
+                "n_de" -> it.copy(lastSpeedKbps = 9_500)
+                else -> it
+            }
+        }
+        val fastestSettings = TunnelSettings(
+            selectionMode = SelectionMode.FALLBACK.key,
+            urlTestToleranceMs = 250,
+            autoSelectConfig = AutoSelectConfig(
+                strategy = AutoSelectStrategy.FASTEST.key,
+                excludeNameKeywords = "info, expire",
+                preferFavorites = true,
+                preferredRegions = "NL",
+                fallbackToleranceMs = 500
+            )
+        )
+        val fastestCompiled = SingBoxConfigCompiler.compile(
+            profiles = fastestProfiles,
+            selectedProfileId = null,
+            settings = fastestSettings,
+            rules = emptyList()
+        )
+        val fastestOutbounds = JSONObject(fastestCompiled.json).getJSONArray("outbounds")
+        val fastestByTag = (0 until fastestOutbounds.length())
+            .map { fastestOutbounds.getJSONObject(it) }
+            .associateBy { it.getString("tag") }
+        val fastestAuto = fastestByTag["auto"]!!
+        assertEquals(1, fastestAuto.getInt("tolerance"))
+        assertEquals("NL Amsterdam", fastestAuto.getJSONArray("outbounds").getString(0))
+        val fastestFb = fastestByTag["fallback"]!!
+        assertEquals(1, fastestFb.getInt("tolerance"))
+        assertEquals("NL Amsterdam", fastestFb.getJSONArray("outbounds").getString(0))
     }
 
     @Test

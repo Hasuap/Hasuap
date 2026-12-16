@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,7 +37,9 @@ import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Description
@@ -44,9 +47,18 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.ScreenshotMonitor
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -68,12 +80,23 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.data.LocalAppPrefs
+import com.example.data.StealthKeepAliveConfig
+import com.example.i18n.AppLanguage
+import com.example.model.CoreEngineStatus
+import com.example.ui.theme.ThemeMode
+import com.example.vpn.HasuapVpnService
+import com.example.vpn.RootProbeStatus
+import com.example.vpn.RootSystemHelper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -471,8 +494,15 @@ internal fun HwidSettingsSubScreen(
 internal fun CoreNetworkSubScreen(
     settings: TunnelSettings,
     coreEngine: CoreEnginePreference,
+    coreStatus: CoreEngineStatus,
+    compiledConfig: CompiledSingBoxResult,
+    logs: List<LogEntry>,
+    coreMemoryLimit: Boolean,
+    onToggleCoreMemoryLimit: (Boolean) -> Unit,
     onCoreEngineChange: (CoreEnginePreference) -> Unit,
     onUpdateSettings: ((TunnelSettings) -> TunnelSettings) -> Unit,
+    onOpenJsonInspector: () -> Unit,
+    onOpenLogs: () -> Unit,
     onOpenAutoSelect: (() -> Unit)? = null,
     onBack: () -> Unit,
     onNotify: (String) -> Unit,
@@ -480,6 +510,11 @@ internal fun CoreNetworkSubScreen(
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
+    var showCoreInfoDialog by remember { mutableStateOf(false) }
+
+    if (showCoreInfoDialog) {
+        CoreEngineInfoDialog(status = coreStatus, onDismiss = { showCoreInfoDialog = false })
+    }
 
     var dnsRemote by remember(settings.dnsRemote) { mutableStateOf(settings.dnsRemote) }
     var dnsDirect by remember(settings.dnsDirect) { mutableStateOf(settings.dnsDirect) }
@@ -503,6 +538,7 @@ internal fun CoreNetworkSubScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                // 1. Движок и статус ядра
                 item {
                     val singBoxVer = remember { SingBoxCoreBridge.coreVersion() ?: "—" }
                     val xrayAvailable = remember(context) { XrayCoreBridge.isAvailable(context) }
@@ -547,9 +583,57 @@ internal fun CoreNetworkSubScreen(
                             style = MonoTextStyle.copy(fontSize = 11.sp),
                             color = MaterialTheme.colorScheme.primary
                         )
+                        Spacer(Modifier.height(10.dp))
+                        FilledTonalButton(
+                            onClick = { showCoreInfoDialog = true },
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("core_info_dialog_button")
+                        ) {
+                            Icon(Icons.Outlined.Info, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "${strings.coreGuideButton} (${if (coreStatus == CoreEngineStatus.NATIVE_LIBBOX) strings.coreNativeBadge else strings.coreControlBadge})",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
+                // 2. Память и сборщик мусора ядра
+                item {
+                    SubScreenBlockCard(title = strings.coreMemorySection) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(strings.memoryCoreLimitTitle, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = strings.memoryCoreLimitDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = coreMemoryLimit,
+                                onCheckedChange = onToggleCoreMemoryLimit,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("core_memory_limit_switch")
+                            )
+                        }
+                    }
+                }
+
+                // 3. DNS ядра
                 item {
                     SubScreenBlockCard(title = "DNS") {
                         Spacer(Modifier.height(8.dp))
@@ -597,6 +681,7 @@ internal fun CoreNetworkSubScreen(
                     }
                 }
 
+                // 4. TUN и сеть ядра
                 item {
                     SubScreenBlockCard(title = "TUN & IPv6") {
                         Spacer(Modifier.height(8.dp))
@@ -724,9 +809,482 @@ internal fun CoreNetworkSubScreen(
                     }
                 }
 
+                // 5. Конфигурация и логи ядра
+                item {
+                    SubScreenBlockCard(title = strings.coreDiagnosticsSection) {
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            onClick = onOpenJsonInspector,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("core_open_json_button")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Code,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        strings.openJsonInspector,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium)
+                                    )
+                                    Text(
+                                        text = "${compiledConfig.outboundCount} ${strings.jsonOutbounds} • ${compiledConfig.routeRuleCount} ${strings.jsonRules} • ${compiledConfig.lineCount} ${strings.jsonLines}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            onClick = onOpenLogs,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("core_open_logs_button")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Terminal,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        strings.openLiveLogs,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium)
+                                    )
+                                    Text(
+                                        text = "${logs.size} ${strings.settingsEventsCount}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
                 item { Spacer(Modifier.height(12.dp)) }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AppearanceSubScreen(
+    localPrefs: LocalAppPrefs,
+    rootStatus: RootProbeStatus,
+    onLanguageChange: (AppLanguage) -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit,
+    onUpdateStealth: ((StealthKeepAliveConfig) -> StealthKeepAliveConfig) -> Unit,
+    onSetRootVpnIconHidden: (Boolean) -> Unit,
+    onOpenTileEditor: (TileEditorTab) -> Unit,
+    onRequestAddSystemTile: (() -> Unit)? = null,
+    onBack: () -> Unit,
+    onNotify: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    val context = LocalContext.current
+
+    var showLanguageDialog by remember { mutableStateOf(false) }
+    var showThemeDialog by remember { mutableStateOf(false) }
+
+    if (showLanguageDialog) {
+        AlertDialog(
+            onDismissRequest = { showLanguageDialog = false },
+            title = { Text(strings.languageLabel) },
+            text = {
+                Column {
+                    AppLanguage.entries.forEach { lang ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    onLanguageChange(lang)
+                                    showLanguageDialog = false
+                                }
+                                .padding(horizontal = 8.dp, vertical = 10.dp)
+                                .testTag("appearance_lang_${lang.code}"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = localPrefs.language == lang,
+                                onClick = null
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(lang.nativeName, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLanguageDialog = false }) { Text(strings.cancel) }
+            }
+        )
+    }
+
+    if (showThemeDialog) {
+        val modes = listOf(
+            ThemeMode.SYSTEM to strings.themeSystem,
+            ThemeMode.LIGHT to strings.themeLight,
+            ThemeMode.DARK to strings.themeDark
+        )
+        AlertDialog(
+            onDismissRequest = { showThemeDialog = false },
+            title = { Text(strings.themeLabel) },
+            text = {
+                Column {
+                    modes.forEach { (mode, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    onThemeModeChange(mode)
+                                    showThemeDialog = false
+                                }
+                                .padding(horizontal = 8.dp, vertical = 10.dp)
+                                .testTag("appearance_theme_${mode.name.lowercase()}"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = localPrefs.themeMode == mode,
+                                onClick = null
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showThemeDialog = false }) { Text(strings.cancel) }
+            }
+        )
+    }
+
+    val currentThemeLabel = when (localPrefs.themeMode) {
+        ThemeMode.SYSTEM -> strings.themeSystem
+        ThemeMode.LIGHT -> strings.themeLight
+        ThemeMode.DARK -> strings.themeDark
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text(strings.settingsGroupAppearance) },
+            navigationIcon = {
+                IconButton(onClick = onBack, modifier = Modifier.testTag("appearance_back_button")) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.close)
+                }
+            }
+        )
+
+        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 820.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // 1. Тема и язык
+                item {
+                    SubScreenBlockCard(
+                        title = strings.appearanceThemeSection,
+                        subtitle = strings.appearanceSubtitle
+                    ) {
+                        Spacer(Modifier.height(8.dp))
+                        AppearanceActionRow(
+                            icon = Icons.Outlined.Language,
+                            iconBg = MaterialTheme.colorScheme.primaryContainer,
+                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            title = strings.languageLabel,
+                            subtitle = localPrefs.language.nativeName,
+                            onClick = { showLanguageDialog = true },
+                            testTag = "appearance_language_row"
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 54.dp, top = 4.dp, bottom = 4.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        )
+                        AppearanceActionRow(
+                            icon = Icons.Outlined.Palette,
+                            iconBg = MaterialTheme.colorScheme.secondaryContainer,
+                            iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            title = strings.themeLabel,
+                            subtitle = currentThemeLabel,
+                            onClick = { showThemeDialog = true },
+                            testTag = "appearance_theme_row"
+                        )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 54.dp, top = 4.dp, bottom = 4.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            )
+                            AppearanceSwitchRow(
+                                icon = Icons.Outlined.ColorLens,
+                                iconBg = MaterialTheme.colorScheme.tertiaryContainer,
+                                iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                title = strings.dynamicColorLabel,
+                                subtitle = strings.dynamicColorDesc,
+                                checked = localPrefs.dynamicColor,
+                                onCheckedChange = onDynamicColorChange,
+                                testTag = "appearance_dynamic_color_switch"
+                            )
+                        }
+                    }
+                }
+
+                // 2. Плитки и панель управления
+                item {
+                    SubScreenBlockCard(
+                        title = strings.appearanceTilesSection
+                    ) {
+                        Spacer(Modifier.height(8.dp))
+                        AppearanceActionRow(
+                            icon = Icons.Outlined.DashboardCustomize,
+                            iconBg = MaterialTheme.colorScheme.primaryContainer,
+                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            title = strings.appearanceDashboardTilesTitle,
+                            subtitle = strings.appearanceDashboardTilesDesc,
+                            onClick = { onOpenTileEditor(TileEditorTab.QUICK_SETUP) },
+                            testTag = "appearance_dashboard_tiles_row"
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 54.dp, top = 4.dp, bottom = 4.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        )
+                        AppearanceActionRow(
+                            icon = Icons.Outlined.Smartphone,
+                            iconBg = MaterialTheme.colorScheme.secondaryContainer,
+                            iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            title = strings.qsSystemTileTitle,
+                            subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+                                strings.qsSystemTileDescApi33
+                            else strings.qsSystemTileDescLegacy,
+                            onClick = { onRequestAddSystemTile?.invoke() },
+                            testTag = "appearance_system_tile_row"
+                        )
+                    }
+                }
+
+                // 3. Отображение и маскировка интерфейса
+                item {
+                    SubScreenBlockCard(
+                        title = strings.appearanceStealthSection
+                    ) {
+                        Spacer(Modifier.height(8.dp))
+                        AppearanceSwitchRow(
+                            icon = Icons.Outlined.VisibilityOff,
+                            iconBg = MaterialTheme.colorScheme.primaryContainer,
+                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            title = strings.stealthExcludeRecentsTitle,
+                            subtitle = strings.stealthExcludeRecentsDesc,
+                            checked = localPrefs.stealth.excludeFromRecents,
+                            onCheckedChange = { v -> onUpdateStealth { it.copy(excludeFromRecents = v) } },
+                            testTag = "appearance_exclude_recents_switch"
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 54.dp, top = 4.dp, bottom = 4.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        )
+                        AppearanceSwitchRow(
+                            icon = Icons.Outlined.ScreenshotMonitor,
+                            iconBg = MaterialTheme.colorScheme.secondaryContainer,
+                            iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            title = strings.stealthBlockScreenshotsTitle,
+                            subtitle = strings.stealthBlockScreenshotsDesc,
+                            checked = localPrefs.stealth.blockScreenshots,
+                            onCheckedChange = { v -> onUpdateStealth { it.copy(blockScreenshots = v) } },
+                            testTag = "appearance_block_screenshots_switch"
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 54.dp, top = 4.dp, bottom = 4.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        )
+                        AppearanceSwitchRow(
+                            icon = Icons.Outlined.NotificationsOff,
+                            iconBg = MaterialTheme.colorScheme.tertiaryContainer,
+                            iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            title = strings.stealthDiscreetNotifTitle,
+                            subtitle = strings.stealthDiscreetNotifDesc,
+                            checked = localPrefs.stealth.discreetNotification,
+                            onCheckedChange = { v -> onUpdateStealth { it.copy(discreetNotification = v) } },
+                            testTag = "appearance_discreet_notif_switch"
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 54.dp, top = 4.dp, bottom = 4.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        )
+                        AppearanceActionRow(
+                            icon = Icons.Outlined.Security,
+                            iconBg = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            title = strings.stealthOpenNotifChannel,
+                            subtitle = strings.stealthOpenNotifChannelDesc,
+                            onClick = {
+                                val targetChannel = if (localPrefs.stealth.discreetNotification) {
+                                    HasuapVpnService.SILENT_CHANNEL_ID
+                                } else {
+                                    HasuapVpnService.CHANNEL_ID
+                                }
+                                RootSystemHelper.openNotificationChannelSettings(context, targetChannel)
+                            },
+                            testTag = "appearance_open_notif_channel_row"
+                        )
+                        if (rootStatus.granted) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 54.dp, top = 4.dp, bottom = 4.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                SettingsIconBadge(
+                                    icon = Icons.Outlined.VpnKey,
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(strings.stealthRootHideVpnIconTitle, style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        strings.stealthRootHideVpnIconDesc,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FilledTonalButton(
+                                        onClick = { onSetRootVpnIconHidden(true) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                    ) { Text(strings.stealthRootHideBtn, style = MaterialTheme.typography.labelSmall) }
+                                    OutlinedButton(
+                                        onClick = { onSetRootVpnIconHidden(false) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                    ) { Text(strings.stealthRootShowBtn, style = MaterialTheme.typography.labelSmall) }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item { Spacer(Modifier.height(16.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceActionRow(
+    icon: ImageVector,
+    iconBg: Color,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String = ""
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        SettingsIconBadge(icon = icon, containerColor = iconBg, contentColor = iconTint)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+            contentDescription = null,
+            modifier = Modifier.size(14.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun AppearanceSwitchRow(
+    icon: ImageVector,
+    iconBg: Color,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String = ""
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        SettingsIconBadge(icon = icon, containerColor = iconBg, contentColor = iconTint)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag(testTag)
+        )
     }
 }
 

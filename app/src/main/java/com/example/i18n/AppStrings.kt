@@ -410,6 +410,27 @@ interface AppStrings {
     val themeDark: String
     val dynamicColorLabel: String
     val dynamicColorDesc: String
+    val appearanceThemeSection: String
+    val appearanceTilesSection: String
+    val appearanceDashboardTilesTitle: String
+    val appearanceDashboardTilesDesc: String
+    val appearanceStealthSection: String
+    val appearanceSubtitle: String
+    val appearanceSummary: String
+    val coreMemorySection: String
+    val coreDiagnosticsSection: String
+    val coreGuideButton: String
+    val settingsSearchPlaceholder: String
+    val settingsSearchEmptyTitle: String
+    val settingsSearchEmptyDesc: String
+    val settingsSearchResultsCount: String
+    val settingsSearchQuickDns: String
+    val settingsSearchQuickTricks: String
+    val settingsSearchQuickCore: String
+    val settingsSearchQuickTiles: String
+    val settingsSearchQuickStealth: String
+    val settingsSearchQuickTheme: String
+    val settingsSearchQuickApps: String
     val signOut: String
     val deleteCloudData: String
     val deleteCloudConfirmTitle: String
@@ -593,9 +614,24 @@ interface AppStrings {
     // Auto-selection rules settings
     val autoSelectSettingsTitle: String
     val autoSelectRulesSummary: String
+    val autoSelectStrategySection: String
+    val autoSelectStrategyDefaultTitle: String
+    val autoSelectStrategyDefaultDesc: String
+    val autoSelectStrategyHiddifyTitle: String
+    val autoSelectStrategyHiddifyDesc: String
+    val autoSelectStrategyFastestTitle: String
+    val autoSelectStrategyFastestDesc: String
     val autoSelectPreviewTitle: String
     val autoSelectPreviewEmpty: String
     val autoSelectPingNow: String
+    val autoSelectMeasureSpeedNow: String
+    val autoSelectSpeedUntestedHint: String
+    val speedUnitMbps: String
+    val speedUnitKbps: String
+    val speedTestAction: String
+    val speedTestFailed: String
+    val msgSpeedTestDone: String
+    val msgSpeedTestSingleDone: String
     val autoSelectPingSection: String
     val autoSelectThresholdsSection: String
     val autoSelectUrlTestToleranceHint: String
@@ -868,7 +904,7 @@ object RussianStrings : AppStrings {
     override val importFile = "Импорт из файла"
     override val importFileDesc = "sing-box JSON, TXT-список ссылок или ZIP-бэкап Hasuap"
     override val emptyNodesTitle = "Пока нет серверов"
-    override val emptyNodesBody = "Добавьте ссылку подписки, вставьте ключ VLESS/Reality из буфера обмена, отсканируйте QR-код или сгенерируйте WARP в разделе «Трюки»."
+    override val emptyNodesBody = "Добавьте ссылку подписки, вставьте ключ VLESS/Reality из буфера обмена, отсканируйте QR-код или сгенерируйте WARP в «Настройки → Трюки»."
     override val emptySubsTitle = "Подписки не добавлены"
     override val emptySubsBody = "Добавьте URL-подписку для автоматической загрузки серверов и контроля остатка трафика."
     override val refreshAll = "Обновить все"
@@ -1034,7 +1070,28 @@ object RussianStrings : AppStrings {
     override val jsonLines = "строк"
     override val jsonOutbounds = "outbounds"
     override val jsonRules = "правил"
-    override val coreNetworkTitle = "Ядро, DNS и TUN"
+    override val coreNetworkTitle = "Ядро"
+    override val appearanceThemeSection = "Тема и язык"
+    override val appearanceTilesSection = "Плитки и панель управления"
+    override val appearanceDashboardTilesTitle = "Плитки панели управления"
+    override val appearanceDashboardTilesDesc = "Выбор, порядок и создание переключателей на главном экране"
+    override val appearanceStealthSection = "Отображение и маскировка интерфейса"
+    override val appearanceSubtitle = "Тема, язык, плитки и видимость элементов интерфейса"
+    override val appearanceSummary = "Тема, язык, плитки и видимость UI"
+    override val coreMemorySection = "Память ядра"
+    override val coreDiagnosticsSection = "Конфигурация и логи ядра"
+    override val coreGuideButton = "Инструкция и статус ядра libbox"
+    override val settingsSearchPlaceholder = "Поиск настроек, параметров, трюков..."
+    override val settingsSearchEmptyTitle = "Настройки не найдены"
+    override val settingsSearchEmptyDesc = "Попробуйте изменить запрос: например, DNS, трюки, ядро, тема, MTU, плитки, root"
+    override val settingsSearchResultsCount = "Найдено настроек: %d"
+    override val settingsSearchQuickDns = "DNS"
+    override val settingsSearchQuickTricks = "Трюки"
+    override val settingsSearchQuickCore = "Ядро"
+    override val settingsSearchQuickTiles = "Плитки"
+    override val settingsSearchQuickStealth = "Стелс"
+    override val settingsSearchQuickTheme = "Тема"
+    override val settingsSearchQuickApps = "Приложения"
     override val urlTestUrl = "URL проверки ядра внутри VPN (UrlTest)"
     override val urlTestUrlHint = "Лёгкий 204-запрос внутри активного туннеля для переключения узлов ядром"
     override val urlTestInterval = "Интервал автотеста ядра внутри VPN (сек)"
@@ -1233,9 +1290,24 @@ object RussianStrings : AppStrings {
     override val msgPortSaved = "Порт прокси сохранён: %d"
     override val autoSelectSettingsTitle = "Правила автовыбора"
     override val autoSelectRulesSummary = "порог %d мс • резерв %d мс • %dс"
+    override val autoSelectStrategySection = "Стратегия автовыбора"
+    override val autoSelectStrategyDefaultTitle = "По умолчанию"
+    override val autoSelectStrategyDefaultDesc = "Сбалансированный выбор по правилам, приоритетам и допуску переключения"
+    override val autoSelectStrategyHiddifyTitle = "Hiddify"
+    override val autoSelectStrategyHiddifyDesc = "Алгоритм HiddifyNext: сортировка по пингу с приоритетами и защитой от частых переключений"
+    override val autoSelectStrategyFastestTitle = "По скорости сервера"
+    override val autoSelectStrategyFastestDesc = "Измеряет реальную скорость скачивания через каждый сервер и выбирает самый быстрый"
     override val autoSelectPreviewTitle = "Текущий выбор по правилам"
     override val autoSelectPreviewEmpty = "Нет серверов для предпросмотра"
     override val autoSelectPingNow = "Замерить"
+    override val autoSelectMeasureSpeedNow = "Тест скорости"
+    override val autoSelectSpeedUntestedHint = "скорость ещё не замерена"
+    override val speedUnitMbps = "Мбит/с"
+    override val speedUnitKbps = "Кбит/с"
+    override val speedTestAction = "Замер скорости"
+    override val speedTestFailed = "Сбой"
+    override val msgSpeedTestDone = "Тест скорости завершён (%d серв. • макс. %s)"
+    override val msgSpeedTestSingleDone = "%s: скорость %s (пинг %s)"
     override val autoSelectPingSection = "Проверка пинга и автообновление"
     override val autoSelectThresholdsSection = "Пороги переключения"
     override val autoSelectUrlTestToleranceHint = "Режим «Самый быстрый»: сменит узел, только если другой быстрее больше чем на это значение."
@@ -1504,7 +1576,7 @@ object EnglishStrings : AppStrings {
     override val importFile = "Import from File"
     override val importFileDesc = "sing-box JSON, URI list TXT, or Hasuap ZIP backup"
     override val emptyNodesTitle = "No servers yet"
-    override val emptyNodesBody = "Import a subscription URL, paste a VLESS/Reality URI from clipboard, scan a QR code, or generate a WARP account in Tuning."
+    override val emptyNodesBody = "Import a subscription URL, paste a VLESS/Reality URI from clipboard, scan a QR code, or generate a WARP account in Settings → Tuning."
     override val emptySubsTitle = "No subscriptions"
     override val emptySubsBody = "Add a remote subscription URL to sync server lists and monitor traffic quotas."
     override val refreshAll = "Refresh All"
@@ -1670,7 +1742,28 @@ object EnglishStrings : AppStrings {
     override val jsonLines = "lines"
     override val jsonOutbounds = "outbounds"
     override val jsonRules = "rules"
-    override val coreNetworkTitle = "Core, DNS & TUN"
+    override val coreNetworkTitle = "Core"
+    override val appearanceThemeSection = "Theme & Language"
+    override val appearanceTilesSection = "Tiles & Dashboard Controls"
+    override val appearanceDashboardTilesTitle = "Dashboard Tiles"
+    override val appearanceDashboardTilesDesc = "Customize, reorder, and add quick toggles on the home screen"
+    override val appearanceStealthSection = "UI Display & Stealth"
+    override val appearanceSubtitle = "Theme, language, tiles, and UI stealth options"
+    override val appearanceSummary = "Theme, language, tiles, and UI stealth"
+    override val coreMemorySection = "Core Memory"
+    override val coreDiagnosticsSection = "Core Config & Logs"
+    override val coreGuideButton = "libbox Core Guide & Status"
+    override val settingsSearchPlaceholder = "Search settings, features, tricks..."
+    override val settingsSearchEmptyTitle = "No settings found"
+    override val settingsSearchEmptyDesc = "Try searching for: DNS, tricks, core, theme, MTU, tiles, root"
+    override val settingsSearchResultsCount = "%d settings found"
+    override val settingsSearchQuickDns = "DNS"
+    override val settingsSearchQuickTricks = "Tricks"
+    override val settingsSearchQuickCore = "Core"
+    override val settingsSearchQuickTiles = "Tiles"
+    override val settingsSearchQuickStealth = "Stealth"
+    override val settingsSearchQuickTheme = "Theme"
+    override val settingsSearchQuickApps = "Apps"
     override val urlTestUrl = "In-VPN core probe URL (UrlTest)"
     override val urlTestUrlHint = "Lightweight 204 probe inside the active tunnel used by sing-box to switch servers"
     override val urlTestInterval = "In-VPN core probe interval (sec)"
@@ -1869,9 +1962,24 @@ object EnglishStrings : AppStrings {
     override val msgPortSaved = "Proxy port saved: %d"
     override val autoSelectSettingsTitle = "Auto-Select Rules"
     override val autoSelectRulesSummary = "tolerance %d ms • fallback %d ms • %ds"
+    override val autoSelectStrategySection = "Auto-select strategy"
+    override val autoSelectStrategyDefaultTitle = "Default"
+    override val autoSelectStrategyDefaultDesc = "Balanced selection honoring priority rules, list order, and switch tolerance"
+    override val autoSelectStrategyHiddifyTitle = "Hiddify"
+    override val autoSelectStrategyHiddifyDesc = "HiddifyNext algorithm: latency-ordered pool with priorities and hysteresis"
+    override val autoSelectStrategyFastestTitle = "Fastest server"
+    override val autoSelectStrategyFastestDesc = "Measures real download speed through each server and picks the fastest one"
     override val autoSelectPreviewTitle = "Matched server preview"
     override val autoSelectPreviewEmpty = "No servers available to preview"
     override val autoSelectPingNow = "Probe"
+    override val autoSelectMeasureSpeedNow = "Speed Test"
+    override val autoSelectSpeedUntestedHint = "speed not measured yet"
+    override val speedUnitMbps = "Mbps"
+    override val speedUnitKbps = "Kbps"
+    override val speedTestAction = "Speed Test"
+    override val speedTestFailed = "Failed"
+    override val msgSpeedTestDone = "Speed test complete (%d server(s) • top %s)"
+    override val msgSpeedTestSingleDone = "%s: speed %s (ping %s)"
     override val autoSelectPingSection = "Latency probing & auto-ping"
     override val autoSelectThresholdsSection = "Switch thresholds"
     override val autoSelectUrlTestToleranceHint = "Fastest mode: switches only when another node is faster by more than this margin."

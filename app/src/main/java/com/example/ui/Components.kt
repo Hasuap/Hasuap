@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ServerSpeedProber
 import com.example.i18n.LocalStrings
 import com.example.model.CoreEngineStatus
 import com.example.model.VpnProfile
@@ -85,15 +86,40 @@ fun PingBadge(
     pingMs: Int,
     isTesting: Boolean = false,
     onClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    speedKbps: Int = ServerSpeedProber.SPEED_UNTESTED,
+    preferSpeedDisplay: Boolean = false
 ) {
     val strings = LocalStrings.current
     val semantic = LocalSemanticColors.current
+    val showSpeed = preferSpeedDisplay &&
+        (speedKbps > 0 || speedKbps == ServerSpeedProber.SPEED_FAILED)
+    val showDot = !isTesting && if (showSpeed) speedKbps > 0 else pingMs > 0
     val (bg, fg, label) = when {
         isTesting -> Triple(
             MaterialTheme.colorScheme.surfaceContainerHighest,
             MaterialTheme.colorScheme.onSurfaceVariant,
             ""
+        )
+        showSpeed && speedKbps >= 15_000 -> Triple(
+            semantic.pingFast.copy(alpha = 0.14f),
+            semantic.pingFast,
+            ServerSpeedProber.formatSpeed(speedKbps, strings.speedUnitMbps, strings.speedUnitKbps)
+        )
+        showSpeed && speedKbps in 3_000..14_999 -> Triple(
+            semantic.pingMedium.copy(alpha = 0.14f),
+            semantic.pingMedium,
+            ServerSpeedProber.formatSpeed(speedKbps, strings.speedUnitMbps, strings.speedUnitKbps)
+        )
+        showSpeed && speedKbps in 1..2_999 -> Triple(
+            semantic.pingSlow.copy(alpha = 0.14f),
+            semantic.pingSlow,
+            ServerSpeedProber.formatSpeed(speedKbps, strings.speedUnitMbps, strings.speedUnitKbps)
+        )
+        showSpeed && speedKbps == ServerSpeedProber.SPEED_FAILED -> Triple(
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+            MaterialTheme.colorScheme.onErrorContainer,
+            strings.speedTestFailed
         )
         pingMs in 1..120 -> Triple(
             semantic.pingFast.copy(alpha = 0.14f),
@@ -134,7 +160,7 @@ fun PingBadge(
                     strokeWidth = 1.6.dp,
                     color = fg
                 )
-            } else if (pingMs > 0) {
+            } else if (showDot) {
                 Box(
                     modifier = Modifier
                         .size(6.dp)

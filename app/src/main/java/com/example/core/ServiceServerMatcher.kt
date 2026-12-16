@@ -12,6 +12,7 @@ import android.os.CancellationSignal
 import android.system.ErrnoException
 import android.util.Base64
 import com.example.model.AutoSelectConfig
+import com.example.model.AutoSelectStrategy
 import com.example.model.ProtocolType
 import com.example.model.TunnelSettings
 import com.example.model.VpnProfile
@@ -193,12 +194,60 @@ object ServiceServerMatcher {
 
         for (chunk in xrayNodes.chunked(XRAY_BATCH_SIZE)) {
             currentCoroutineContext().ensureActive()
-            runXrayBatchWithFallback(context, target, chunk, settings, onUpdate)
+            runXrayBatchWithFallback(
+                context = context,
+                batch = chunk,
+                settings = settings,
+                onNodeFailed = { node ->
+                    onUpdate(
+                        ServerServiceMatchResult(
+                            profile = node,
+                            status = ServerMatchStatus.BLOCKED,
+                            failReason = ServiceFailReason.CONN_RESET,
+                            engineTag = "xray"
+                        )
+                    )
+                },
+                onBatchReady = { activeNodes, portById, engineTag ->
+                    probeBatchPorts(
+                        target = target,
+                        batch = activeNodes,
+                        portByProfileId = portById,
+                        concurrency = XRAY_CONCURRENCY,
+                        engineTag = engineTag,
+                        onUpdate = onUpdate
+                    )
+                }
+            )
         }
 
         for (chunk in singBoxNodes.chunked(SINGBOX_BATCH_SIZE)) {
             currentCoroutineContext().ensureActive()
-            runSingBoxBatchWithFallback(context, target, chunk, settings, onUpdate)
+            runSingBoxBatchWithFallback(
+                context = context,
+                batch = chunk,
+                settings = settings,
+                onNodeFailed = { node ->
+                    onUpdate(
+                        ServerServiceMatchResult(
+                            profile = node,
+                            status = ServerMatchStatus.BLOCKED,
+                            failReason = ServiceFailReason.CONN_RESET,
+                            engineTag = "sing-box"
+                        )
+                    )
+                },
+                onBatchReady = { activeNodes, portById, engineTag ->
+                    probeBatchPorts(
+                        target = target,
+                        batch = activeNodes,
+                        portByProfileId = portById,
+                        concurrency = SINGBOX_CONCURRENCY,
+                        engineTag = engineTag,
+                        onUpdate = onUpdate
+                    )
+                }
+            )
         }
     }
 
@@ -217,6 +266,29 @@ object ServiceServerMatcher {
             .distinctBy { it.id }
         if (eligible.isEmpty()) return emptyList()
         val filtered = LatencyProber.filterAutoCandidates(eligible, rules)
+        if (rules.strategyEnum == AutoSelectStrategy.FASTEST) {
+            return filtered.sortedWith(
+                compareBy<VpnProfile>(
+                    { if (it.lowPriority) 1 else 0 },
+                    { p ->
+                        when {
+                            p.lastSpeedKbps > 0 -> 0
+                            p.lastSpeedKbps == ServerSpeedProber.SPEED_UNTESTED -> 1
+                            else -> 2
+                        }
+                    },
+                    { p -> if (p.lastSpeedKbps > 0) -p.lastSpeedKbps else 0 },
+                    { p ->
+                        when {
+                            p.lastPingMs in 1..60000 -> p.lastPingMs
+                            p.lastPingMs == LatencyProber.PING_UNTESTED -> 90000
+                            else -> 99999
+                        }
+                    },
+                    { it.name.lowercase() }
+                )
+            )
+        }
         val prefTokens = rules.preferredTokens()
         return filtered.sortedWith(
             compareBy<VpnProfile>(
@@ -243,7 +315,7 @@ object ServiceServerMatcher {
 
     /**
      * Picks the best `AVAILABLE` probe result obeying [AutoSelectConfig] priorities (non-lowPriority,
-     * favorites, preferred regions, maxPingMs, and lowest end-to-end service latency).
+     * favorites, preferred regions, maxPingMs, and lowest end-to-end service latency or highest download speed).
      */
     fun selectBestWorkingResult(
         results: List<ServerServiceMatchResult>,
@@ -260,20 +332,34 @@ object ServiceServerMatcher {
         val nonLow = pool.filterNot { it.profile.lowPriority }
         if (nonLow.isNotEmpty()) pool = nonLow
 
-        if (rules.preferFavorites) {
-            val favs = pool.filter { it.profile.favorite }
-            if (favs.isNotEmpty()) pool = favs
-        }
-        val prefTokens = rules.preferredTokens()
-        if (prefTokens.isNotEmpty()) {
-            val matched = pool.filter { LatencyProber.matchesAnyToken(it.profile, prefTokens) }
-            if (matched.isNotEmpty()) pool = matched
+        if (rules.strategyEnum != AutoSelectStrategy.FASTEST) {
+            if (rules.preferFavorites) {
+                val favs = pool.filter { it.profile.favorite }
+                if (favs.isNotEmpty()) pool = favs
+            }
+            val prefTokens = rules.preferredTokens()
+            if (prefTokens.isNotEmpty()) {
+                val matched = pool.filter { LatencyProber.matchesAnyToken(it.profile, prefTokens) }
+                if (matched.isNotEmpty()) pool = matched
+            }
         }
         if (rules.maxPingMs > 0) {
             val underCap = pool.filter {
                 (it.latencyMs in 1..rules.maxPingMs) || (it.profile.lastPingMs in 1..rules.maxPingMs)
             }
             if (underCap.isNotEmpty()) pool = underCap
+        }
+
+        if (rules.strategyEnum == AutoSelectStrategy.FASTEST && pool.any { it.profile.lastSpeedKbps > 0 }) {
+            return pool.minWithOrNull(
+                compareBy<ServerServiceMatchResult>(
+                    { if (it.profile.lastSpeedKbps > 0) 0 else 1 },
+                    { if (it.profile.lastSpeedKbps > 0) -it.profile.lastSpeedKbps else 0 },
+                    { if (it.latencyMs in 1..60000) it.latencyMs else 99999 },
+                    { if (it.profile.lastPingMs in 1..60000) it.profile.lastPingMs else 99999 },
+                    { it.profile.name.lowercase() }
+                )
+            )
         }
 
         return pool.minWithOrNull(
@@ -325,7 +411,28 @@ object ServiceServerMatcher {
 
         for (chunk in xrayNodes.chunked(XRAY_BATCH_SIZE)) {
             currentCoroutineContext().ensureActive()
-            runXrayBatchWithFallback(context, target, chunk, settings, recordUpdate)
+            runXrayBatchWithFallback(context, chunk, settings,
+                onNodeFailed = { node ->
+                    recordUpdate(
+                        ServerServiceMatchResult(
+                            profile = node,
+                            status = ServerMatchStatus.BLOCKED,
+                            failReason = ServiceFailReason.CONN_RESET,
+                            engineTag = "xray"
+                        )
+                    )
+                },
+                onBatchReady = { activeNodes, portById, engineTag ->
+                    probeBatchPorts(
+                        target = target,
+                        batch = activeNodes,
+                        portByProfileId = portById,
+                        concurrency = XRAY_CONCURRENCY,
+                        engineTag = engineTag,
+                        onUpdate = recordUpdate
+                    )
+                }
+            )
             if (stopAfterFirstWorkingBatch && collected.values.any { it.status == ServerMatchStatus.AVAILABLE }) {
                 return@withContext sortResults(collected.values.toList())
             }
@@ -333,7 +440,28 @@ object ServiceServerMatcher {
 
         for (chunk in singBoxNodes.chunked(SINGBOX_BATCH_SIZE)) {
             currentCoroutineContext().ensureActive()
-            runSingBoxBatchWithFallback(context, target, chunk, settings, recordUpdate)
+            runSingBoxBatchWithFallback(context, chunk, settings,
+                onNodeFailed = { node ->
+                    recordUpdate(
+                        ServerServiceMatchResult(
+                            profile = node,
+                            status = ServerMatchStatus.BLOCKED,
+                            failReason = ServiceFailReason.CONN_RESET,
+                            engineTag = "sing-box"
+                        )
+                    )
+                },
+                onBatchReady = { activeNodes, portById, engineTag ->
+                    probeBatchPorts(
+                        target = target,
+                        batch = activeNodes,
+                        portByProfileId = portById,
+                        concurrency = SINGBOX_CONCURRENCY,
+                        engineTag = engineTag,
+                        onUpdate = recordUpdate
+                    )
+                }
+            )
             if (stopAfterFirstWorkingBatch && collected.values.any { it.status == ServerMatchStatus.AVAILABLE }) {
                 return@withContext sortResults(collected.values.toList())
             }
@@ -342,41 +470,81 @@ object ServiceServerMatcher {
         sortResults(collected.values.toList())
     }
 
+    /**
+     * Spins up isolated temporary Xray/sing-box loopback HTTP proxies in batches for [profiles]
+     * and invokes [onBatchReady] with `profileId -> loopbackPort` mappings without interrupting any active VPN.
+     */
+    suspend fun probeWithLoopbackProxies(
+        context: Context,
+        profiles: List<VpnProfile>,
+        settings: TunnelSettings,
+        onNodeFailed: suspend (VpnProfile) -> Unit = {},
+        onBatchReady: suspend (batch: List<VpnProfile>, portByProfileId: Map<String, Int>, engineTag: String) -> Unit
+    ) = withContext(Dispatchers.IO) {
+        if (profiles.isEmpty()) return@withContext
+        val distinct = profiles.distinctBy { it.id }
+        val xrayAvailable = XrayCoreBridge.isAvailable(context)
+        val xrayNodes = mutableListOf<VpnProfile>()
+        val singBoxNodes = mutableListOf<VpnProfile>()
+        distinct.forEach { p ->
+            if (p.id.isBlank() || p.address.isBlank() || p.port !in 1..65535) {
+                onNodeFailed(p)
+            } else if (xrayAvailable && XrayConfigCompiler.isXraySupportedProtocol(p)) {
+                xrayNodes.add(p)
+            } else {
+                singBoxNodes.add(p)
+            }
+        }
+
+        for (chunk in xrayNodes.chunked(XRAY_BATCH_SIZE)) {
+            currentCoroutineContext().ensureActive()
+            runXrayBatchWithFallback(
+                context = context,
+                batch = chunk,
+                settings = settings,
+                onNodeFailed = onNodeFailed,
+                onBatchReady = onBatchReady
+            )
+        }
+
+        for (chunk in singBoxNodes.chunked(SINGBOX_BATCH_SIZE)) {
+            currentCoroutineContext().ensureActive()
+            runSingBoxBatchWithFallback(
+                context = context,
+                batch = chunk,
+                settings = settings,
+                onNodeFailed = onNodeFailed,
+                onBatchReady = onBatchReady
+            )
+        }
+    }
+
     private suspend fun runXrayBatchWithFallback(
         context: Context,
-        target: ServiceTarget,
         batch: List<VpnProfile>,
         settings: TunnelSettings,
-        onUpdate: (ServerServiceMatchResult) -> Unit
+        onNodeFailed: suspend (VpnProfile) -> Unit,
+        onBatchReady: suspend (batch: List<VpnProfile>, portByProfileId: Map<String, Int>, engineTag: String) -> Unit
     ) {
         currentCoroutineContext().ensureActive()
-        val started = runXrayBatch(context, target, batch, settings, onUpdate)
+        val started = runXrayBatch(context, batch, settings, onBatchReady)
         if (!started) {
             if (batch.size > 1) {
                 val mid = batch.size / 2
                 LiveLogBuffer.w("ServiceMatch", "Xray probe batch (${batch.size}) failed startup; bisecting")
-                runXrayBatchWithFallback(context, target, batch.subList(0, mid), settings, onUpdate)
-                runXrayBatchWithFallback(context, target, batch.subList(mid, batch.size), settings, onUpdate)
+                runXrayBatchWithFallback(context, batch.subList(0, mid), settings, onNodeFailed, onBatchReady)
+                runXrayBatchWithFallback(context, batch.subList(mid, batch.size), settings, onNodeFailed, onBatchReady)
             } else {
-                val single = batch.first()
-                onUpdate(
-                    ServerServiceMatchResult(
-                        profile = single,
-                        status = ServerMatchStatus.BLOCKED,
-                        failReason = ServiceFailReason.CONN_RESET,
-                        engineTag = "xray"
-                    )
-                )
+                onNodeFailed(batch.first())
             }
         }
     }
 
     private suspend fun runXrayBatch(
         context: Context,
-        target: ServiceTarget,
         batch: List<VpnProfile>,
         settings: TunnelSettings,
-        onUpdate: (ServerServiceMatchResult) -> Unit
+        onBatchReady: suspend (batch: List<VpnProfile>, portByProfileId: Map<String, Int>, engineTag: String) -> Unit
     ): Boolean {
         val compiled = XrayConfigCompiler.compileHttpProbeBatch(batch, settings.tlsConfig)
             ?: return false
@@ -435,14 +603,7 @@ object ServiceServerMatcher {
             }
             if (!ready) return false
 
-            probeBatchPorts(
-                target = target,
-                batch = batch,
-                portByProfileId = compiled.portByProfileId,
-                concurrency = XRAY_CONCURRENCY,
-                engineTag = "xray",
-                onUpdate = onUpdate
-            )
+            onBatchReady(batch, compiled.portByProfileId, "xray")
             true
         } catch (ce: CancellationException) {
             throw ce
@@ -456,39 +617,31 @@ object ServiceServerMatcher {
 
     private suspend fun runSingBoxBatchWithFallback(
         context: Context,
-        target: ServiceTarget,
         batch: List<VpnProfile>,
         settings: TunnelSettings,
-        onUpdate: (ServerServiceMatchResult) -> Unit
+        onNodeFailed: suspend (VpnProfile) -> Unit,
+        onBatchReady: suspend (batch: List<VpnProfile>, portByProfileId: Map<String, Int>, engineTag: String) -> Unit
     ) {
         currentCoroutineContext().ensureActive()
-        val started = runSingBoxBatch(context, target, batch, settings, onUpdate)
+        val started = runSingBoxBatch(context, batch, settings, onNodeFailed, onBatchReady)
         if (!started) {
             if (batch.size > 1) {
                 val mid = batch.size / 2
                 LiveLogBuffer.w("ServiceMatch", "sing-box probe batch (${batch.size}) failed startup; bisecting")
-                runSingBoxBatchWithFallback(context, target, batch.subList(0, mid), settings, onUpdate)
-                runSingBoxBatchWithFallback(context, target, batch.subList(mid, batch.size), settings, onUpdate)
+                runSingBoxBatchWithFallback(context, batch.subList(0, mid), settings, onNodeFailed, onBatchReady)
+                runSingBoxBatchWithFallback(context, batch.subList(mid, batch.size), settings, onNodeFailed, onBatchReady)
             } else {
-                val single = batch.first()
-                onUpdate(
-                    ServerServiceMatchResult(
-                        profile = single,
-                        status = ServerMatchStatus.BLOCKED,
-                        failReason = ServiceFailReason.CONN_RESET,
-                        engineTag = "sing-box"
-                    )
-                )
+                onNodeFailed(batch.first())
             }
         }
     }
 
     private suspend fun runSingBoxBatch(
         context: Context,
-        target: ServiceTarget,
         batch: List<VpnProfile>,
         settings: TunnelSettings,
-        onUpdate: (ServerServiceMatchResult) -> Unit
+        onNodeFailed: suspend (VpnProfile) -> Unit,
+        onBatchReady: suspend (batch: List<VpnProfile>, portByProfileId: Map<String, Int>, engineTag: String) -> Unit
     ): Boolean {
         val compiled = SingBoxConfigCompiler.compileProbeBatch(
             profiles = batch,
@@ -499,16 +652,7 @@ object ServiceServerMatcher {
         // Mark any skipped invalid nodes immediately
         if (compiled.skippedIds.isNotEmpty()) {
             val skippedSet = compiled.skippedIds.toSet()
-            batch.filter { it.id in skippedSet }.forEach { p ->
-                onUpdate(
-                    ServerServiceMatchResult(
-                        profile = p,
-                        status = ServerMatchStatus.BLOCKED,
-                        failReason = ServiceFailReason.CONN_RESET,
-                        engineTag = "sing-box"
-                    )
-                )
-            }
+            batch.filter { it.id in skippedSet }.forEach { p -> onNodeFailed(p) }
         }
 
         val activeNodes = batch.filter { it.id in compiled.portByProfileId }
@@ -550,14 +694,7 @@ object ServiceServerMatcher {
             val firstPort = compiled.ports.first()
             if (!awaitLoopbackPort(firstPort)) return false
 
-            probeBatchPorts(
-                target = target,
-                batch = activeNodes,
-                portByProfileId = compiled.portByProfileId,
-                concurrency = SINGBOX_CONCURRENCY,
-                engineTag = "sing-box",
-                onUpdate = onUpdate
-            )
+            onBatchReady(activeNodes, compiled.portByProfileId, "sing-box")
             true
         } catch (ce: CancellationException) {
             throw ce

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,24 +41,32 @@ import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Router
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VpnKey
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -79,6 +88,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -93,13 +103,16 @@ import com.example.data.StealthKeepAliveConfig
 import com.example.data.TunnelMode
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
+import com.example.model.AutoSelectStrategy
 import com.example.model.CoreEngineStatus
+import com.example.model.IncyPreset
 import com.example.model.InstalledAppInfo
 import com.example.model.LogEntry
 import com.example.model.RoutingRule
 import com.example.model.SplitTunnelMode
 import com.example.model.TunnelSettings
 import com.example.model.VpnProfile
+import com.example.model.WarpEndpointResult
 import com.example.ui.theme.ThemeMode
 import com.example.vpn.HasuapQuickSettingsTileService
 import com.example.vpn.RootProbeStatus
@@ -107,12 +120,14 @@ import com.google.firebase.auth.FirebaseUser
 
 enum class SettingsSection {
     MAIN,
+    TUNING,
     HWID,
     AUTO_SELECT,
     ROUTING,
     SPLIT_TUNNEL,
     CORE_NETWORK,
     STEALTH_KEEPALIVE,
+    APPEARANCE,
     BACKUP,
     ACCOUNT,
     LOGS,
@@ -142,6 +157,7 @@ fun SettingsScreen(
     onSavePingAutoRefresh: (Boolean, Int) -> Unit = { _, _ -> },
     onAutoPickForService: (serviceId: String, customUrl: String) -> Unit = { _, _ -> },
     onPingAll: () -> Unit = {},
+    onMeasureDownloadSpeeds: () -> Unit = onPingAll,
     onAddRule: (RoutingRule) -> Unit,
     onToggleRule: (RoutingRule) -> Unit,
     onDeleteRule: (RoutingRule) -> Unit,
@@ -161,6 +177,7 @@ fun SettingsScreen(
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
+    onOpenTileEditor: (TileEditorTab) -> Unit = {},
     onExportSingBoxJson: () -> Unit,
     onExportUriPlain: () -> Unit,
     onExportUriBase64: () -> Unit,
@@ -175,9 +192,19 @@ fun SettingsScreen(
     onNotify: (String) -> Unit,
     updateState: AppUpdateState = AppUpdateState.Idle,
     onCheckForUpdates: () -> Unit = {},
+    isRegisteringWarp: Boolean = false,
+    isScanningWarp: Boolean = false,
+    warpScanResults: List<WarpEndpointResult> = emptyList(),
+    requestedTuningTab: Int? = null,
+    onConsumeRequestedTuningTab: () -> Unit = {},
+    onApplyPreset: (IncyPreset) -> Unit = {},
+    onRegisterWarp: () -> Unit = {},
+    onScanWarpEndpoints: () -> Unit = {},
+    onSaveWarpAsNode: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var section by remember { mutableStateOf(SettingsSection.MAIN) }
+    var activeTuningTab by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(requestedSection) {
         if (requestedSection != null) {
@@ -187,6 +214,28 @@ fun SettingsScreen(
     }
 
     when (section) {
+        SettingsSection.TUNING -> {
+            BackHandler { section = SettingsSection.MAIN }
+            TuningScreen(
+                settings = settings,
+                isRegisteringWarp = isRegisteringWarp,
+                isScanningWarp = isScanningWarp,
+                warpScanResults = warpScanResults,
+                onApplyPreset = onApplyPreset,
+                onUpdateSettings = onUpdateSettings,
+                onRegisterWarp = onRegisterWarp,
+                onScanWarpEndpoints = onScanWarpEndpoints,
+                onSaveWarpAsNode = onSaveWarpAsNode,
+                requestedTab = activeTuningTab ?: requestedTuningTab,
+                onConsumeRequestedTab = {
+                    activeTuningTab = null
+                    onConsumeRequestedTuningTab()
+                },
+                onBack = { section = SettingsSection.MAIN },
+                modifier = modifier
+            )
+        }
+
         SettingsSection.HWID -> {
             BackHandler { section = SettingsSection.MAIN }
             HwidSettingsSubScreen(
@@ -210,6 +259,7 @@ fun SettingsScreen(
                 pingAutoRefreshEnabled = localPrefs.pingAutoRefreshEnabled,
                 pingAutoRefreshMinutes = localPrefs.sanitizedPingAutoRefreshMinutes,
                 onPingAll = onPingAll,
+                onMeasureDownloadSpeeds = onMeasureDownloadSpeeds,
                 onSaveAutoSelectSettings = onSaveAutoSelectSettings,
                 onSavePingAutoRefresh = onSavePingAutoRefresh,
                 onAutoPickForService = onAutoPickForService,
@@ -252,8 +302,17 @@ fun SettingsScreen(
             CoreNetworkSubScreen(
                 settings = settings,
                 coreEngine = localPrefs.coreEngine,
+                coreStatus = coreStatus,
+                compiledConfig = compiledConfig,
+                logs = logs,
+                coreMemoryLimit = localPrefs.stealth.coreMemoryLimit,
+                onToggleCoreMemoryLimit = { enabled ->
+                    onUpdateStealth { it.copy(coreMemoryLimit = enabled) }
+                },
                 onCoreEngineChange = onCoreEngineChange,
                 onUpdateSettings = onUpdateSettings,
+                onOpenJsonInspector = { section = SettingsSection.JSON_INSPECTOR },
+                onOpenLogs = { section = SettingsSection.LOGS },
                 onOpenAutoSelect = { section = SettingsSection.AUTO_SELECT },
                 onBack = { section = SettingsSection.MAIN },
                 onNotify = onNotify,
@@ -275,6 +334,43 @@ fun SettingsScreen(
                 onApplyRootDozeWhitelist = onApplyRootDozeWhitelist,
                 onApplyRootBgUnrestricted = onApplyRootBgUnrestricted,
                 onApplyRootOomNow = onApplyRootOomNow,
+                onBack = { section = SettingsSection.MAIN },
+                onNotify = onNotify,
+                modifier = modifier
+            )
+        }
+
+        SettingsSection.APPEARANCE -> {
+            BackHandler { section = SettingsSection.MAIN }
+            val screenContext = LocalContext.current
+            val screenStrings = LocalStrings.current
+            AppearanceSubScreen(
+                localPrefs = localPrefs,
+                rootStatus = rootStatus,
+                onLanguageChange = onLanguageChange,
+                onThemeModeChange = onThemeModeChange,
+                onDynamicColorChange = onDynamicColorChange,
+                onUpdateStealth = onUpdateStealth,
+                onSetRootVpnIconHidden = onSetRootVpnIconHidden,
+                onOpenTileEditor = onOpenTileEditor,
+                onRequestAddSystemTile = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        HasuapQuickSettingsTileService.requestAddSystemTile(screenContext) { outcome ->
+                            when (outcome) {
+                                HasuapQuickSettingsTileService.TileAddOutcome.ADDED ->
+                                    onNotify(screenStrings.qsSystemTileAdded)
+                                HasuapQuickSettingsTileService.TileAddOutcome.ALREADY_ADDED ->
+                                    onNotify(screenStrings.qsSystemTileAlreadyAdded)
+                                HasuapQuickSettingsTileService.TileAddOutcome.DECLINED ->
+                                    onNotify(screenStrings.qsSystemTileDeclined)
+                                HasuapQuickSettingsTileService.TileAddOutcome.UNAVAILABLE ->
+                                    onNotify(screenStrings.qsSystemTileDescLegacy)
+                            }
+                        }
+                    } else {
+                        onNotify(screenStrings.qsSystemTileDescLegacy)
+                    }
+                },
                 onBack = { section = SettingsSection.MAIN },
                 onNotify = onNotify,
                 modifier = modifier
@@ -346,15 +442,30 @@ fun SettingsScreen(
                 onCheckForUpdates = onCheckForUpdates,
                 onNotify = onNotify,
                 onOpenSection = { section = it },
+                onOpenTuningTab = { tab ->
+                    activeTuningTab = tab
+                    section = SettingsSection.TUNING
+                },
                 onToggleHwid = { enabled -> onUpdateHwid { it.copy(enabled = enabled) } },
-                onLanguageChange = onLanguageChange,
-                onThemeModeChange = onThemeModeChange,
-                onDynamicColorChange = onDynamicColorChange,
                 modifier = modifier
             )
         }
     }
 }
+
+private data class SettingsSearchItem(
+    val id: String,
+    val title: String,
+    val description: String,
+    val category: String,
+    val section: SettingsSection,
+    val icon: ImageVector,
+    val iconBg: Color? = null,
+    val iconTint: Color? = null,
+    val tuningTab: Int? = null,
+    val keywords: List<String> = emptyList(),
+    val directAction: (() -> Unit)? = null
+)
 
 @Composable
 private fun MainSettingsHub(
@@ -370,19 +481,20 @@ private fun MainSettingsHub(
     onCheckForUpdates: () -> Unit,
     onNotify: (String) -> Unit,
     onOpenSection: (SettingsSection) -> Unit,
+    onOpenTuningTab: (Int) -> Unit = {},
     onToggleHwid: (Boolean) -> Unit,
-    onLanguageChange: (AppLanguage) -> Unit,
-    onThemeModeChange: (ThemeMode) -> Unit,
-    onDynamicColorChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
+    var searchQuery by remember { mutableStateOf("") }
+
+    BackHandler(enabled = searchQuery.isNotBlank()) {
+        searchQuery = ""
+    }
 
     var showCoreDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
-    var showLanguageDialog by remember { mutableStateOf(false) }
-    var showThemeDialog by remember { mutableStateOf(false) }
 
     if (showCoreDialog) {
         CoreEngineInfoDialog(status = coreStatus, onDismiss = { showCoreDialog = false })
@@ -558,82 +670,6 @@ private fun MainSettingsHub(
         )
     }
 
-    if (showLanguageDialog) {
-        AlertDialog(
-            onDismissRequest = { showLanguageDialog = false },
-            title = { Text(strings.languageLabel) },
-            text = {
-                Column {
-                    AppLanguage.entries.forEach { lang ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    onLanguageChange(lang)
-                                    showLanguageDialog = false
-                                }
-                                .padding(horizontal = 8.dp, vertical = 10.dp)
-                                .testTag("lang_${lang.code}"),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = localPrefs.language == lang,
-                                onClick = null
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(lang.nativeName, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showLanguageDialog = false }) { Text(strings.cancel) }
-            }
-        )
-    }
-
-    if (showThemeDialog) {
-        val modes = listOf(
-            ThemeMode.SYSTEM to strings.themeSystem,
-            ThemeMode.LIGHT to strings.themeLight,
-            ThemeMode.DARK to strings.themeDark
-        )
-        AlertDialog(
-            onDismissRequest = { showThemeDialog = false },
-            title = { Text(strings.themeLabel) },
-            text = {
-                Column {
-                    modes.forEach { (mode, label) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    onThemeModeChange(mode)
-                                    showThemeDialog = false
-                                }
-                                .padding(horizontal = 8.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = localPrefs.themeMode == mode,
-                                onClick = null
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(label, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showThemeDialog = false }) { Text(strings.cancel) }
-            }
-        )
-    }
-
     val currentThemeLabel = when (localPrefs.themeMode) {
         ThemeMode.SYSTEM -> strings.themeSystem
         ThemeMode.LIGHT -> strings.themeLight
@@ -713,6 +749,11 @@ private fun MainSettingsHub(
         localPrefs.customServiceTiles,
         strings.lang
     ) {
+        val strategyLabel = when (settings.autoSelectConfig.strategyEnum) {
+            AutoSelectStrategy.DEFAULT -> strings.autoSelectStrategyDefaultTitle
+            AutoSelectStrategy.HIDDIFY -> strings.autoSelectStrategyHiddifyTitle
+            AutoSelectStrategy.FASTEST -> strings.autoSelectStrategyFastestTitle
+        }
         val base = String.format(
             strings.autoSelectRulesSummary,
             settings.urlTestToleranceMs,
@@ -726,12 +767,493 @@ private fun MainSettingsHub(
         }
         val svcTarget = settings.autoSelectConfig.resolveTargetService(localPrefs.customServiceTiles)
         buildString {
+            append(strategyLabel)
+            append(" • ")
             append(base)
             append(" • ")
             append(autoPingNote)
             if (svcTarget != null) {
                 append(" • ")
                 append(String.format(strings.autoSelectServiceActiveSummary, svcTarget.name))
+            }
+        }
+    }
+
+    val tuningSummary = remember(settings.presetEnum, settings.tlsConfig, settings.warpConfig.enabled, strings.lang) {
+        val presetLabel = when (settings.presetEnum) {
+            IncyPreset.BALANCED -> strings.presetBalanced
+            IncyPreset.ANTI_DPI -> strings.presetAntiDpi
+            IncyPreset.WARP_CHAIN -> strings.presetWarpChain
+            IncyPreset.REGIONAL -> strings.presetRegional
+            IncyPreset.GLOBAL -> strings.presetGlobal
+            IncyPreset.CUSTOM -> strings.presetCustom
+        }
+        val tls = settings.tlsConfig
+        val tricks = buildList {
+            if (tls.fragmentEnabled) add("Fragment")
+            if (tls.recordFragmentEnabled) add("RecordFrag")
+            if (tls.mixedCaseSni) add("MixedSNI")
+            if (tls.paddingEnabled) add("Padding")
+            if (tls.echEnabled) add("ECH")
+            if (tls.muxEnabled) add("Mux")
+            if (settings.warpConfig.enabled) add("WARP")
+        }
+        buildList {
+            add(presetLabel)
+            if (tricks.isNotEmpty()) {
+                add(tricks.take(3).joinToString(" • "))
+            } else {
+                add("uTLS ${tls.utlsFingerprint}")
+            }
+        }.joinToString(" • ")
+    }
+
+    val searchableItems = remember(
+        strings,
+        localPrefs,
+        settings,
+        currentThemeLabel,
+        hwidSubtitle,
+        engineLabel,
+        coreSummary,
+        routingSummary,
+        splitAppsSummary,
+        stealthSummary,
+        autoSelectSummary,
+        tuningSummary,
+        compiledConfig,
+        logCount,
+        user
+    ) {
+        listOf(
+            // Appearance
+            SettingsSearchItem(
+                id = "appearance_hub",
+                title = strings.settingsGroupAppearance,
+                description = strings.appearanceSubtitle,
+                category = strings.settingsGroupAppearance,
+                section = SettingsSection.APPEARANCE,
+                icon = Icons.Outlined.Palette,
+                keywords = listOf("внешний вид", "дизайн", "ui", "appearance", "интерфейс")
+            ),
+            SettingsSearchItem(
+                id = "app_theme",
+                title = strings.themeLabel,
+                description = currentThemeLabel,
+                category = strings.settingsGroupAppearance,
+                section = SettingsSection.APPEARANCE,
+                icon = Icons.Outlined.Palette,
+                keywords = listOf("тема", "theme", "темная", "светлая", "dark", "light", "оформление", "ночной", "black", "white")
+            ),
+            SettingsSearchItem(
+                id = "app_lang",
+                title = strings.languageLabel,
+                description = localPrefs.language.nativeName,
+                category = strings.settingsGroupAppearance,
+                section = SettingsSection.APPEARANCE,
+                icon = Icons.Outlined.Language,
+                keywords = listOf("язык", "language", "перевод", "русский", "english", "локализация")
+            ),
+            SettingsSearchItem(
+                id = "app_dynamic_color",
+                title = strings.dynamicColorLabel,
+                description = strings.dynamicColorDesc,
+                category = strings.settingsGroupAppearance,
+                section = SettingsSection.APPEARANCE,
+                icon = Icons.Outlined.ColorLens,
+                keywords = listOf("динамические цвета", "material you", "цвета", "dynamic color", "monet", "палитра")
+            ),
+            SettingsSearchItem(
+                id = "app_dashboard_tiles",
+                title = strings.appearanceDashboardTilesTitle,
+                description = strings.appearanceDashboardTilesDesc,
+                category = strings.settingsGroupAppearance,
+                section = SettingsSection.APPEARANCE,
+                icon = Icons.Outlined.DashboardCustomize,
+                keywords = listOf("плитки", "tiles", "дашборд", "dashboard", "быстрые настройки", "виджеты", "порядок", "кнопки", "сервисы")
+            ),
+            SettingsSearchItem(
+                id = "app_system_qs_tile",
+                title = strings.qsSystemTileTitle,
+                description = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+                    strings.qsSystemTileDescApi33 else strings.qsSystemTileDescLegacy,
+                category = strings.settingsGroupAppearance,
+                section = SettingsSection.APPEARANCE,
+                icon = Icons.Outlined.DashboardCustomize,
+                keywords = listOf("шторка", "quick settings", "плитка", "qs", "статусбар", "уведомления", "system tile")
+            ),
+            SettingsSearchItem(
+                id = "app_exclude_recents",
+                title = strings.stealthExcludeRecentsTitle,
+                description = strings.stealthExcludeRecentsDesc,
+                category = strings.settingsGroupAppearance,
+                section = SettingsSection.APPEARANCE,
+                icon = Icons.Outlined.Smartphone,
+                keywords = listOf("недавние", "recents", "скрыть", "задачи", "маскировка", "exclude", "task")
+            ),
+            SettingsSearchItem(
+                id = "app_block_screenshots",
+                title = strings.stealthBlockScreenshotsTitle,
+                description = strings.stealthBlockScreenshotsDesc,
+                category = strings.settingsGroupAppearance,
+                section = SettingsSection.APPEARANCE,
+                icon = Icons.Outlined.Shield,
+                keywords = listOf("скриншот", "снимок", "экран", "screenshot", "flag_secure", "запись", "защита")
+            ),
+            SettingsSearchItem(
+                id = "app_discreet_notification",
+                title = strings.stealthDiscreetNotifTitle,
+                description = strings.stealthDiscreetNotifDesc,
+                category = strings.settingsGroupAppearance,
+                section = SettingsSection.APPEARANCE,
+                icon = Icons.Outlined.NotificationsOff,
+                keywords = listOf("уведомление", "notification", "скрытное", "тихое", "silent", "discreet")
+            ),
+            SettingsSearchItem(
+                id = "app_root_vpn_icon",
+                title = strings.stealthRootHideVpnIconTitle,
+                description = strings.stealthRootHideVpnIconDesc,
+                category = strings.settingsGroupAppearance,
+                section = SettingsSection.APPEARANCE,
+                icon = Icons.Outlined.VpnKey,
+                keywords = listOf("значок", "иконка", "ключ", "vpn icon", "root", "строка состояния", "status bar", "key")
+            ),
+
+            // Core
+            SettingsSearchItem(
+                id = "core_engine_hub",
+                title = strings.coreNetworkTitle,
+                description = coreSummary,
+                category = strings.coreNetworkTitle,
+                section = SettingsSection.CORE_NETWORK,
+                icon = Icons.Outlined.Memory,
+                keywords = listOf("ядро", "core", "sing-box", "xray", "dns", "tun", "mtu", "fakeip", "память", "движок")
+            ),
+            SettingsSearchItem(
+                id = "core_engine_selection",
+                title = strings.settingsItemCoreEngine,
+                description = engineLabel,
+                category = strings.coreNetworkTitle,
+                section = SettingsSection.CORE_NETWORK,
+                icon = Icons.Outlined.Memory,
+                keywords = listOf("выбор ядра", "движок", "engine", "sing-box", "xray", "libbox", "auto")
+            ),
+            SettingsSearchItem(
+                id = "core_memory_limit",
+                title = strings.memoryCoreLimitTitle,
+                description = strings.memoryCoreLimitDesc,
+                category = strings.coreNetworkTitle,
+                section = SettingsSection.CORE_NETWORK,
+                icon = Icons.Outlined.Memory,
+                keywords = listOf("память", "лимит", "ram", "memory", "gc", "сборщик", "озу")
+            ),
+            SettingsSearchItem(
+                id = "core_dns_remote",
+                title = strings.dnsRemote,
+                description = "DoH / DoT DNS: ${settings.dnsRemote}",
+                category = strings.coreNetworkTitle,
+                section = SettingsSection.CORE_NETWORK,
+                icon = Icons.Outlined.Router,
+                keywords = listOf("dns", "remote dns", "doh", "dot", "cloudflare", "google", "резолвер", "домены")
+            ),
+            SettingsSearchItem(
+                id = "core_dns_direct",
+                title = strings.dnsDirect,
+                description = "Прямой DNS: ${settings.dnsDirect}",
+                category = strings.coreNetworkTitle,
+                section = SettingsSection.CORE_NETWORK,
+                icon = Icons.Outlined.Router,
+                keywords = listOf("dns", "direct dns", "локальный dns", "провайдер", "системный")
+            ),
+            SettingsSearchItem(
+                id = "core_fake_ip",
+                title = strings.dnsFakeIp,
+                description = strings.coreDnsFakeIpDesc,
+                category = strings.coreNetworkTitle,
+                section = SettingsSection.CORE_NETWORK,
+                icon = Icons.Outlined.Router,
+                keywords = listOf("fakeip", "fake-ip", "fake ip", "пул", "198.18", "задержка")
+            ),
+            SettingsSearchItem(
+                id = "core_tun_stack",
+                title = strings.tunStack,
+                description = "TUN стек: ${settings.tunStack.uppercase()} (System, gVisor, Mixed)",
+                category = strings.coreNetworkTitle,
+                section = SettingsSection.CORE_NETWORK,
+                icon = Icons.Outlined.Router,
+                keywords = listOf("tun", "стек", "stack", "gvisor", "system", "mixed", "сеть")
+            ),
+            SettingsSearchItem(
+                id = "core_tun_mtu",
+                title = strings.tunMtu,
+                description = "Размер MTU: ${settings.mtu}",
+                category = strings.coreNetworkTitle,
+                section = SettingsSection.CORE_NETWORK,
+                icon = Icons.Outlined.Router,
+                keywords = listOf("mtu", "пакет", "размер", "9000", "1500", "буфер")
+            ),
+            SettingsSearchItem(
+                id = "core_ipv6",
+                title = strings.ipv6Mode,
+                description = "Маршрутизация IPv6 пакетов в туннеле",
+                category = strings.coreNetworkTitle,
+                section = SettingsSection.CORE_NETWORK,
+                icon = Icons.Outlined.Router,
+                keywords = listOf("ipv6", "ipv4", "dual stack", "протокол")
+            ),
+            SettingsSearchItem(
+                id = "core_json_inspector",
+                title = strings.jsonInspectorTitle,
+                description = "${compiledConfig.outboundCount} ${strings.jsonOutbounds} • ${compiledConfig.routeRuleCount} ${strings.jsonRules}",
+                category = strings.coreNetworkTitle,
+                section = SettingsSection.JSON_INSPECTOR,
+                icon = Icons.Outlined.Code,
+                keywords = listOf("json", "инспектор", "конфиг", "outbounds", "правила", "compile", "структура")
+            ),
+            SettingsSearchItem(
+                id = "core_logs",
+                title = strings.openLiveLogs,
+                description = "$logCount ${strings.settingsEventsCount} • Журнал в реальном времени",
+                category = strings.coreNetworkTitle,
+                section = SettingsSection.LOGS,
+                icon = Icons.Outlined.Terminal,
+                keywords = listOf("логи", "журнал", "logs", "ошибки", "отладка", "события", "трассировка")
+            ),
+
+            // Tuning & Tricks
+            SettingsSearchItem(
+                id = "tuning_hub",
+                title = strings.navTuning,
+                description = tuningSummary,
+                category = strings.settingsGroupConnection,
+                section = SettingsSection.TUNING,
+                tuningTab = 0,
+                icon = Icons.Outlined.Tune,
+                keywords = listOf("тюнинг", "трюки", "tuning", "anti-dpi", "обход", "блокировки", "пресеты")
+            ),
+            SettingsSearchItem(
+                id = "tuning_fragment",
+                title = "Фрагментация TLS (Anti-DPI)",
+                description = "Дробление Client Hello пакетов для обхода ТСПУ",
+                category = strings.settingsGroupConnection,
+                section = SettingsSection.TUNING,
+                tuningTab = 1,
+                icon = Icons.Outlined.Tune,
+                keywords = listOf("fragment", "фрагментация", "dpi", "тспу", "обход", "блокировки", "client hello", "трюки")
+            ),
+            SettingsSearchItem(
+                id = "tuning_record_fragment",
+                title = "Фрагментация записей (Record Fragment)",
+                description = "Дробление TLS записей для защиты от сигнатурного анализа",
+                category = strings.settingsGroupConnection,
+                section = SettingsSection.TUNING,
+                tuningTab = 1,
+                icon = Icons.Outlined.Tune,
+                keywords = listOf("record fragment", "записи", "дробление", "tls", "анализ")
+            ),
+            SettingsSearchItem(
+                id = "tuning_mixed_sni",
+                title = "Смешанный регистр SNI (Mixed-case SNI)",
+                description = "Случайный регистр символов домена в handshake (yOuTuBe.cOm)",
+                category = strings.settingsGroupConnection,
+                section = SettingsSection.TUNING,
+                tuningTab = 1,
+                icon = Icons.Outlined.Tune,
+                keywords = listOf("mixed case", "sni", "регистр", "буквы", "обход", "домен", "трюки")
+            ),
+            SettingsSearchItem(
+                id = "tuning_padding",
+                title = "Заполнение пакетов (TLS Padding)",
+                description = "Случайный размер пакетов для предотвращения анализа трафика",
+                category = strings.settingsGroupConnection,
+                section = SettingsSection.TUNING,
+                tuningTab = 1,
+                icon = Icons.Outlined.Tune,
+                keywords = listOf("padding", "паддинг", "заполнение", "размер", "трафик")
+            ),
+            SettingsSearchItem(
+                id = "tuning_ech",
+                title = "Шифрованный Client Hello (ECH)",
+                description = "Шифрование SNI через DNS ECHConfig",
+                category = strings.settingsGroupConnection,
+                section = SettingsSection.TUNING,
+                tuningTab = 1,
+                icon = Icons.Outlined.Tune,
+                keywords = listOf("ech", "encrypted client hello", "шифрование", "sni", "tls 1.3")
+            ),
+            SettingsSearchItem(
+                id = "tuning_utls",
+                title = "uTLS Fingerprint (Маскировка браузера)",
+                description = "Отпечатки Chrome, iOS, Safari, Firefox: ${settings.tlsConfig.utlsFingerprint}",
+                category = strings.settingsGroupConnection,
+                section = SettingsSection.TUNING,
+                tuningTab = 1,
+                icon = Icons.Outlined.Tune,
+                keywords = listOf("utls", "fingerprint", "отпечаток", "chrome", "firefox", "safari")
+            ),
+            SettingsSearchItem(
+                id = "tuning_mux",
+                title = "TCP Мультиплексирование (Mux)",
+                description = "Объединение параллельных TCP потоков в единый туннель",
+                category = strings.settingsGroupConnection,
+                section = SettingsSection.TUNING,
+                tuningTab = 1,
+                icon = Icons.Outlined.Tune,
+                keywords = listOf("mux", "мультиплексирование", "потоки", "tcp")
+            ),
+            SettingsSearchItem(
+                id = "tuning_warp",
+                title = "Cloudflare WARP и поиск эндпоинтов",
+                description = "Бесплатный WARP аккаунт, поиск чистых IP адресов и цепочка узлов",
+                category = strings.settingsGroupConnection,
+                section = SettingsSection.TUNING,
+                tuningTab = 2,
+                icon = Icons.Outlined.Tune,
+                keywords = listOf("warp", "cloudflare", "warp+", "чистый warp", "сканер", "эндпоинт")
+            ),
+
+            // Auto-Select & Auto-Ping
+            SettingsSearchItem(
+                id = "auto_select_hub",
+                title = strings.autoSelectSettingsTitle,
+                description = autoSelectSummary,
+                category = strings.settingsGroupConnection,
+                section = SettingsSection.AUTO_SELECT,
+                icon = Icons.Outlined.Speed,
+                keywords = listOf("автовыбор", "auto select", "fallback", "tolerance", "задержка", "пинг", "переключение")
+            ),
+            SettingsSearchItem(
+                id = "auto_select_strategy",
+                title = strings.autoSelectStrategySection,
+                description = when (settings.autoSelectConfig.strategyEnum) {
+                    AutoSelectStrategy.DEFAULT -> strings.autoSelectStrategyDefaultTitle
+                    AutoSelectStrategy.HIDDIFY -> strings.autoSelectStrategyHiddifyTitle
+                    AutoSelectStrategy.FASTEST -> strings.autoSelectStrategyFastestTitle
+                },
+                category = strings.settingsGroupConnection,
+                section = SettingsSection.AUTO_SELECT,
+                icon = Icons.Outlined.Speed,
+                keywords = listOf("стратегия", "автовыбор", "по умолчанию", "hiddify", "hiddfy", "по скорости сервера", "скорость", "strategy", "fastest", "default")
+            ),
+            SettingsSearchItem(
+                id = "auto_ping_refresh",
+                title = strings.autoPingTitle,
+                description = if (localPrefs.pingAutoRefreshEnabled)
+                    String.format(strings.autoPingSummaryEvery, localPrefs.sanitizedPingAutoRefreshMinutes)
+                else strings.autoPingSummaryOff,
+                category = strings.settingsGroupConnection,
+                section = SettingsSection.AUTO_SELECT,
+                icon = Icons.Outlined.Speed,
+                keywords = listOf("auto-ping", "автопинг", "фоновый пинг", "периодичность", "обновление")
+            ),
+
+            // Stealth & Keep-Alive
+            SettingsSearchItem(
+                id = "stealth_hub",
+                title = strings.stealthSettingsTitle,
+                description = stealthSummary,
+                category = strings.settingsGroupConnection,
+                section = SettingsSection.STEALTH_KEEPALIVE,
+                icon = Icons.Outlined.Shield,
+                keywords = listOf("стелс", "stealth", "watchdog", "обрыв", "wakelock", "doze", "proxy", "root")
+            ),
+            SettingsSearchItem(
+                id = "stealth_tunnel_mode",
+                title = strings.tunnelModeLabel,
+                description = if (localPrefs.stealth.tunnelMode == TunnelMode.PROXY)
+                    "${strings.tunnelModeProxy} :${localPrefs.stealth.sanitizedPort}"
+                else strings.tunnelModeTun,
+                category = strings.settingsGroupConnection,
+                section = SettingsSection.STEALTH_KEEPALIVE,
+                icon = Icons.Outlined.Shield,
+                keywords = listOf("socks5", "http", "proxy", "прокси", "порт", "локальный прокси", "tunnel mode")
+            ),
+
+            // Routing & Apps
+            SettingsSearchItem(
+                id = "routing_hub",
+                title = strings.settingsItemRoutingTitle,
+                description = routingSummary,
+                category = strings.settingsGroupRoutingSystem,
+                section = SettingsSection.ROUTING,
+                icon = Icons.Outlined.AltRoute,
+                keywords = listOf("маршрутизация", "routing", "adblock", "реклама", "quic", "lan", "россия", "правила")
+            ),
+            SettingsSearchItem(
+                id = "split_tunnel_hub",
+                title = strings.settingsItemAppsTitle,
+                description = splitAppsSummary,
+                category = strings.settingsGroupRoutingSystem,
+                section = SettingsSection.SPLIT_TUNNEL,
+                icon = Icons.Outlined.Apps,
+                keywords = listOf("split tunnel", "раздельное", "приложения", "apps", "исключения", "белый список")
+            ),
+            SettingsSearchItem(
+                id = "system_vpn_row",
+                title = strings.openSystemVpn,
+                description = strings.openSystemVpnDesc,
+                category = strings.settingsGroupRoutingSystem,
+                section = SettingsSection.MAIN,
+                icon = Icons.Outlined.VpnKey,
+                keywords = listOf("системный vpn", "android vpn", "всегда включен", "always on"),
+                directAction = {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
+                }
+            ),
+
+            // Profile & Data
+            SettingsSearchItem(
+                id = "account_hub",
+                title = strings.settingsGroupProfileData,
+                description = if (user != null) user.email ?: strings.cloudSynced else strings.localModeBadge,
+                category = strings.settingsGroupProfileData,
+                section = SettingsSection.ACCOUNT,
+                icon = Icons.Outlined.CloudDone,
+                keywords = listOf("аккаунт", "google", "account", "синхронизация", "облако", "миграция", "вход")
+            ),
+            SettingsSearchItem(
+                id = "hwid_hub",
+                title = strings.hwidTitle,
+                description = hwidSubtitle,
+                category = strings.settingsGroupProfileData,
+                section = SettingsSection.HWID,
+                icon = Icons.Outlined.Fingerprint,
+                keywords = listOf("hwid", "железо", "идентификатор", "подписка", "user-agent", "marzban", "3x-ui")
+            ),
+            SettingsSearchItem(
+                id = "backup_hub",
+                title = strings.exportTitle,
+                description = strings.settingsItemBackupDesc,
+                category = strings.settingsGroupProfileData,
+                section = SettingsSection.BACKUP,
+                icon = Icons.Outlined.Archive,
+                keywords = listOf("резервная копия", "экспорт", "импорт", "backup", "восстановление", "zip", "json")
+            ),
+            SettingsSearchItem(
+                id = "about_dialog_row",
+                title = strings.aboutTitle,
+                description = strings.settingsItemAboutDesc.replace("1.0.0", BuildConfig.VERSION_NAME),
+                category = strings.settingsGroupDiagnosticsAbout,
+                section = SettingsSection.MAIN,
+                icon = Icons.Outlined.Info,
+                keywords = listOf("о приложении", "about", "версия", "обновления", "update", "github", "лицензия"),
+                directAction = { showAboutDialog = true }
+            )
+        )
+    }
+
+    val searchResults = remember(searchQuery, searchableItems) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isBlank()) emptyList()
+        else {
+            val terms = q.split(" ").filter { it.isNotBlank() }
+            searchableItems.filter { item ->
+                terms.all { term ->
+                    item.title.lowercase().contains(term) ||
+                    item.description.lowercase().contains(term) ||
+                    item.category.lowercase().contains(term) ||
+                    item.keywords.any { it.lowercase().contains(term) }
+                }
             }
         }
     }
@@ -758,7 +1280,136 @@ private fun MainSettingsHub(
                 }
             }
 
-            if (updateState is AppUpdateState.UpdateAvailable) {
+            item {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = {
+                        Text(
+                            text = strings.settingsSearchPlaceholder,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = null,
+                            tint = if (searchQuery.isNotBlank())
+                                MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotBlank()) {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.testTag("settings_search_clear_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = strings.close
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_search_input")
+                )
+            }
+
+            if (searchQuery.isNotBlank()) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = String.format(strings.settingsSearchResultsCount, searchResults.size),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        TextButton(onClick = { searchQuery = "" }) {
+                            Text(strings.cancel)
+                        }
+                    }
+                }
+
+                if (searchResults.isEmpty()) {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(22.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 28.dp, horizontal = 16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SearchOff,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(44.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = strings.settingsSearchEmptyTitle,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = strings.settingsSearchEmptyDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(22.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                searchResults.forEachIndexed { idx, searchItem ->
+                                    if (idx > 0) {
+                                        SettingsRowDivider()
+                                    }
+                                    SettingsGroupRow(
+                                        icon = searchItem.icon,
+                                        iconBg = searchItem.iconBg ?: MaterialTheme.colorScheme.primaryContainer,
+                                        iconTint = searchItem.iconTint ?: MaterialTheme.colorScheme.onPrimaryContainer,
+                                        title = searchItem.title,
+                                        subtitle = "${searchItem.category} • ${searchItem.description}",
+                                        onClick = {
+                                            if (searchItem.directAction != null) {
+                                                searchItem.directAction.invoke()
+                                            } else if (searchItem.tuningTab != null) {
+                                                onOpenTuningTab(searchItem.tuningTab)
+                                            } else {
+                                                onOpenSection(searchItem.section)
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("settings_search_result_${searchItem.id}")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (updateState is AppUpdateState.UpdateAvailable) {
                 item {
                     Surface(
                         onClick = { showAboutDialog = true },
@@ -963,9 +1614,19 @@ private fun MainSettingsHub(
                 }
             }
 
-            // 2. VPN & Network (Auto-Select & Auto-Ping, Tunnel/Stability/Stealth, Core/DNS/TUN)
+            // 2. VPN & Network (Tuning / Tricks, Auto-Select & Auto-Ping, Tunnel/Stability/Stealth, Core/DNS/TUN)
             item {
                 SettingsGroupBlock(label = strings.settingsGroupConnection) {
+                    SettingsGroupRow(
+                        icon = Icons.Outlined.Tune,
+                        iconBg = MaterialTheme.colorScheme.primaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        title = strings.navTuning,
+                        subtitle = tuningSummary,
+                        onClick = { onOpenSection(SettingsSection.TUNING) },
+                        modifier = Modifier.testTag("settings_tuning_row")
+                    )
+                    SettingsRowDivider()
                     SettingsGroupRow(
                         icon = Icons.Outlined.Speed,
                         iconBg = MaterialTheme.colorScheme.secondaryContainer,
@@ -987,7 +1648,7 @@ private fun MainSettingsHub(
                     )
                     SettingsRowDivider()
                     SettingsGroupRow(
-                        icon = Icons.Outlined.Router,
+                        icon = Icons.Outlined.Memory,
                         iconBg = MaterialTheme.colorScheme.primaryContainer,
                         iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                         title = strings.coreNetworkTitle,
@@ -1040,35 +1701,6 @@ private fun MainSettingsHub(
                         },
                         modifier = Modifier.testTag("settings_system_vpn_row")
                     )
-                    SettingsRowDivider()
-                    SettingsGroupRow(
-                        icon = Icons.Outlined.DashboardCustomize,
-                        iconBg = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        title = strings.qsSystemTileTitle,
-                        subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
-                            strings.qsSystemTileDescApi33
-                        else strings.qsSystemTileDescLegacy,
-                        onClick = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                HasuapQuickSettingsTileService.requestAddSystemTile(context) { outcome ->
-                                    when (outcome) {
-                                        HasuapQuickSettingsTileService.TileAddOutcome.ADDED ->
-                                            onNotify(strings.qsSystemTileAdded)
-                                        HasuapQuickSettingsTileService.TileAddOutcome.ALREADY_ADDED ->
-                                            onNotify(strings.qsSystemTileAlreadyAdded)
-                                        HasuapQuickSettingsTileService.TileAddOutcome.DECLINED ->
-                                            onNotify(strings.qsSystemTileDeclined)
-                                        HasuapQuickSettingsTileService.TileAddOutcome.UNAVAILABLE ->
-                                            onNotify(strings.qsSystemTileDescLegacy)
-                                    }
-                                }
-                            } else {
-                                onNotify(strings.qsSystemTileDescLegacy)
-                            }
-                        },
-                        modifier = Modifier.testTag("settings_quick_settings_tile_row")
-                    )
                 }
             }
 
@@ -1076,43 +1708,14 @@ private fun MainSettingsHub(
             item {
                 SettingsGroupBlock(label = strings.settingsGroupAppearance) {
                     SettingsGroupRow(
-                        icon = Icons.Outlined.Language,
-                        iconBg = MaterialTheme.colorScheme.primaryContainer,
-                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        title = strings.languageLabel,
-                        subtitle = localPrefs.language.nativeName,
-                        onClick = { showLanguageDialog = true },
-                        modifier = Modifier.testTag("settings_language_row")
-                    )
-                    SettingsRowDivider()
-                    SettingsGroupRow(
                         icon = Icons.Outlined.Palette,
                         iconBg = MaterialTheme.colorScheme.secondaryContainer,
                         iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        title = strings.themeLabel,
-                        subtitle = currentThemeLabel,
-                        onClick = { showThemeDialog = true },
-                        modifier = Modifier.testTag("settings_theme_row")
+                        title = strings.settingsGroupAppearance,
+                        subtitle = "${localPrefs.language.nativeName} • $currentThemeLabel • ${strings.appearanceSummary}",
+                        onClick = { onOpenSection(SettingsSection.APPEARANCE) },
+                        modifier = Modifier.testTag("settings_appearance_row")
                     )
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        SettingsRowDivider()
-                        SettingsGroupRow(
-                            icon = Icons.Outlined.ColorLens,
-                            iconBg = MaterialTheme.colorScheme.tertiaryContainer,
-                            iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            title = strings.dynamicColorLabel,
-                            subtitle = strings.dynamicColorDesc,
-                            onClick = { onDynamicColorChange(!localPrefs.dynamicColor) },
-                            trailing = {
-                                Switch(
-                                    checked = localPrefs.dynamicColor,
-                                    onCheckedChange = onDynamicColorChange,
-                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                )
-                            },
-                            modifier = Modifier.testTag("settings_dynamic_color_row")
-                        )
-                    }
                 }
             }
 
@@ -1146,21 +1749,6 @@ private fun MainSettingsHub(
                     )
                     SettingsRowDivider()
                     SettingsGroupRow(
-                        icon = Icons.Outlined.Memory,
-                        iconBg = if (coreStatus == CoreEngineStatus.NATIVE_LIBBOX)
-                            MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceContainerHighest,
-                        iconTint = if (coreStatus == CoreEngineStatus.NATIVE_LIBBOX)
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.tertiary,
-                        title = strings.settingsItemCoreEngine,
-                        subtitle = if (coreStatus == CoreEngineStatus.NATIVE_LIBBOX)
-                            strings.coreNativeBadge else strings.coreControlBadge,
-                        onClick = { showCoreDialog = true },
-                        modifier = Modifier.testTag("settings_core_engine_row")
-                    )
-                    SettingsRowDivider()
-                    SettingsGroupRow(
                         icon = Icons.Outlined.Info,
                         iconBg = if (updateState is AppUpdateState.UpdateAvailable)
                             MaterialTheme.colorScheme.primaryContainer
@@ -1174,6 +1762,7 @@ private fun MainSettingsHub(
                         modifier = Modifier.testTag("settings_about_row")
                     )
                 }
+            }
             }
 
             item { Spacer(Modifier.height(16.dp)) }

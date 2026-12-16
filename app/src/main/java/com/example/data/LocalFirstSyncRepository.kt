@@ -155,6 +155,12 @@ class LocalFirstSyncRepository(
     override suspend fun updateProfilePingsBatch(pings: Map<String, Int>): Result<Unit> =
         mutateLocalAndPush(debounceMs = pingDebounceMs) { local.updateProfilePingsBatch(pings) }
 
+    override suspend fun updateProfileSpeed(profileId: String, speedKbps: Int): Result<Unit> =
+        mutateLocalAndPush(debounceMs = pingDebounceMs) { local.updateProfileSpeed(profileId, speedKbps) }
+
+    override suspend fun updateProfileSpeedsBatch(speeds: Map<String, Int>): Result<Unit> =
+        mutateLocalAndPush(debounceMs = pingDebounceMs) { local.updateProfileSpeedsBatch(speeds) }
+
     override suspend fun toggleFavorite(profileId: String, favorite: Boolean): Result<Unit> =
         mutateLocalAndPush { local.toggleFavorite(profileId, favorite) }
 

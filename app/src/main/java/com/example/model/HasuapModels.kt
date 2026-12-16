@@ -68,6 +68,20 @@ enum class SelectionMode(val key: String) {
     }
 }
 
+enum class AutoSelectStrategy(val key: String) {
+    DEFAULT("default"),
+    HIDDIFY("hiddify"),
+    FASTEST("fastest");
+
+    companion object {
+        fun fromKey(raw: String?): AutoSelectStrategy = when (raw?.trim()?.lowercase()) {
+            "hiddify", "hiddfy" -> HIDDIFY
+            "fastest", "speed" -> FASTEST
+            else -> DEFAULT
+        }
+    }
+}
+
 enum class IncyPreset(val key: String) {
     BALANCED("balanced"),
     ANTI_DPI("anti_dpi"),
@@ -180,6 +194,7 @@ data class VpnProfile(
     val favorite: Boolean = false,
     val lowPriority: Boolean = false,
     val lastPingMs: Int = -1,
+    val lastSpeedKbps: Int = -1,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -216,6 +231,7 @@ data class VpnProfile(
         put("favorite", favorite)
         put("lowPriority", lowPriority)
         put("lastPingMs", lastPingMs.coerceIn(-2, 60000))
+        put("lastSpeedKbps", lastSpeedKbps.coerceIn(-2, 10_000_000))
         put("createdAt", FieldValue.serverTimestamp())
         put("updatedAt", FieldValue.serverTimestamp())
     }
@@ -481,6 +497,7 @@ data class RoutingFlags(
 @Keep
 @IgnoreExtraProperties
 data class AutoSelectConfig(
+    val strategy: String = AutoSelectStrategy.DEFAULT.key,
     val preferFavorites: Boolean = false,
     val fallbackSortByPing: Boolean = false,
     val fallbackToleranceMs: Int = 300,
@@ -492,6 +509,9 @@ data class AutoSelectConfig(
     val targetServiceId: String = "",
     val targetServiceUrl: String = ""
 ) {
+    val strategyEnum: AutoSelectStrategy
+        get() = AutoSelectStrategy.fromKey(strategy)
+
     fun preferredTokens(): List<String> = parseKeywords(preferredRegions)
     fun excludedTokens(): List<String> = parseKeywords(excludeNameKeywords)
 
@@ -516,6 +536,7 @@ data class AutoSelectConfig(
     }
 
     fun toMap(): Map<String, Any> = mapOf(
+        "strategy" to strategyEnum.key,
         "preferFavorites" to preferFavorites,
         "fallbackSortByPing" to fallbackSortByPing,
         "fallbackToleranceMs" to fallbackToleranceMs.coerceIn(50, 5000),
@@ -539,6 +560,7 @@ data class AutoSelectConfig(
         fun fromMap(map: Map<*, *>?): AutoSelectConfig {
             if (map == null) return AutoSelectConfig()
             return AutoSelectConfig(
+                strategy = AutoSelectStrategy.fromKey(map["strategy"] as? String).key,
                 preferFavorites = map["preferFavorites"] as? Boolean ?: false,
                 fallbackSortByPing = map["fallbackSortByPing"] as? Boolean ?: false,
                 fallbackToleranceMs = ((map["fallbackToleranceMs"] as? Number)?.toInt() ?: 300).coerceIn(50, 5000),
