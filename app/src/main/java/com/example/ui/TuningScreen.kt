@@ -62,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -72,6 +73,9 @@ import com.example.model.IncyPreset
 import com.example.model.TunnelSettings
 import com.example.model.WarpEndpointResult
 import com.example.model.WarpMode
+import com.example.ui.theme.liquidGlassBorder
+import com.example.ui.theme.liquidGlassTopBarColors
+import com.example.ui.theme.LocalSemanticColors
 import com.example.ui.theme.MonoTextStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -111,6 +115,7 @@ fun TuningScreen(
         if (onBack != null) {
             TopAppBar(
                 title = { Text(strings.navTuning) },
+                colors = liquidGlassTopBarColors(),
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("tuning_back_button")) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.close)
@@ -137,7 +142,11 @@ fun TuningScreen(
                     )
                 }
 
-                PrimaryTabRow(selectedTabIndex = selectedTab) {
+                val isGlass = LocalSemanticColors.current.isLiquidGlass
+                PrimaryTabRow(
+                    selectedTabIndex = selectedTab,
+                    containerColor = if (isGlass) Color.Transparent else MaterialTheme.colorScheme.surface
+                ) {
                 tabs.forEachIndexed { idx, label ->
                     Tab(
                         selected = selectedTab == idx,
@@ -197,11 +206,13 @@ private fun PresetsTab(
             Card(
                 onClick = { onApplyPreset(preset) },
                 shape = RoundedCornerShape(22.dp),
-                border = if (active) BorderStroke(1.8.dp, MaterialTheme.colorScheme.primary) else null,
+                border = liquidGlassBorder(highlighted = active)
+                    ?: if (active) BorderStroke(1.8.dp, MaterialTheme.colorScheme.primary) else null,
                 colors = CardDefaults.cardColors(
                     containerColor = if (active)
                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-                    else MaterialTheme.colorScheme.surfaceContainerLow
+                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                    contentColor = MaterialTheme.colorScheme.onSurface
                 ),
                 modifier = Modifier.testTag("preset_${preset.key}")
             ) {
@@ -230,7 +241,11 @@ private fun PresetsTab(
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(copy.first, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = copy.first,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = copy.second,
@@ -908,6 +923,7 @@ private fun WarpTab(
 private fun TuningSectionCard(content: @Composable () -> Unit) {
     Card(
         shape = RoundedCornerShape(22.dp),
+        border = liquidGlassBorder(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Column(

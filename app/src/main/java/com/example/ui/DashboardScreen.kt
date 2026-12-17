@@ -21,6 +21,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -120,12 +121,20 @@ import com.example.model.TrafficSnapshot
 import com.example.model.TunnelSettings
 import com.example.model.VpnProfile
 import com.example.model.WarpMode
+import com.example.ui.theme.liquidGlassBorder
+import com.example.ui.theme.liquidGlassSheen
 import com.example.ui.theme.LocalSemanticColors
 import com.example.ui.theme.MonoTextStyle
+import com.example.ui.theme.NewYearBulbColors
+import com.example.ui.theme.NewYearFrost
+import com.example.ui.theme.NewYearGold
 import com.example.viewmodel.ActivePingState
 import com.example.viewmodel.ServiceCheckUiState
 import com.example.vpn.TunnelHealthState
 import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -355,6 +364,7 @@ fun DashboardScreen(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     ),
+                    border = liquidGlassBorder(),
                     shape = RoundedCornerShape(24.dp)
                 ) {
                     Column(
@@ -426,6 +436,11 @@ fun DashboardScreen(
                                     MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
                                 } else {
                                     MaterialTheme.colorScheme.surfaceContainerLowest
+                                },
+                                contentColor = if (activeTargetService != null) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
@@ -804,6 +819,7 @@ fun DashboardScreen(
                                             } else {
                                                 MaterialTheme.colorScheme.surfaceContainerLowest
                                             },
+                                            contentColor = MaterialTheme.colorScheme.onSurface,
                                             border = if (isSelected) {
                                                 BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary)
                                             } else null,
@@ -1312,11 +1328,13 @@ private fun ConnectionOrbitCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
+        border = liquidGlassBorder(width = 1.15.dp),
         shape = RoundedCornerShape(30.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .liquidGlassSheen(RoundedCornerShape(30.dp))
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
@@ -1349,12 +1367,42 @@ private fun ConnectionOrbitCard(
                     val maxR = size.minDimension * 0.49f
 
                     // Static precision orbit ring
+                    val orbitRingRadius = baseR + (maxR - baseR) * 0.48f
                     drawCircle(
-                        color = if (isActive) primary.copy(alpha = 0.28f) else outline.copy(alpha = 0.4f),
-                        radius = baseR + (maxR - baseR) * 0.48f,
+                        color = if (semantic.isNewYear) {
+                            NewYearGold.copy(alpha = if (isActive) 0.48f else 0.34f)
+                        } else if (isActive) {
+                            primary.copy(alpha = 0.28f)
+                        } else {
+                            outline.copy(alpha = 0.4f)
+                        },
+                        radius = orbitRingRadius,
                         center = center,
                         style = Stroke(width = 1.5.dp.toPx())
                     )
+
+                    if (semantic.isNewYear) {
+                        val sparkleCount = 8
+                        for (i in 0 until sparkleCount) {
+                            val angle = (i.toFloat() / sparkleCount) * 2f * PI.toFloat() + pulse * (2f * PI.toFloat() / sparkleCount)
+                            val dotCenter = Offset(
+                                x = center.x + cos(angle) * orbitRingRadius,
+                                y = center.y + sin(angle) * orbitRingRadius
+                            )
+                            val ornamentColor = NewYearBulbColors[i % NewYearBulbColors.size]
+                            val dotR = (if (i % 2 == 0) 2.7.dp else 2.0.dp).toPx()
+                            drawCircle(
+                                color = ornamentColor.copy(alpha = 0.30f),
+                                radius = dotR * 2.1f,
+                                center = dotCenter
+                            )
+                            drawCircle(
+                                color = if (i % 2 == 0) ornamentColor else NewYearFrost,
+                                radius = dotR,
+                                center = dotCenter
+                            )
+                        }
+                    }
 
                     if (isActive || isBusy) {
                         val r1 = baseR + (maxR - baseR) * pulse
@@ -1381,6 +1429,40 @@ private fun ConnectionOrbitCard(
                         .scale(orbScale)
                         .clip(CircleShape)
                         .background(orbColor)
+                        .then(
+                            when {
+                                semantic.isLiquidGlass -> {
+                                    Modifier
+                                        .border(
+                                            width = 1.4.dp,
+                                            brush = Brush.linearGradient(
+                                                colors = listOf(
+                                                    if (semantic.isNewYear) NewYearGold.copy(alpha = 0.82f)
+                                                    else Color.White.copy(alpha = if (semantic.isDark) 0.65f else 0.96f),
+                                                    Color.White.copy(alpha = 0.15f),
+                                                    if (semantic.isNewYear) NewYearFrost.copy(alpha = 0.65f)
+                                                    else primary.copy(alpha = 0.45f)
+                                                )
+                                            ),
+                                            shape = CircleShape
+                                        )
+                                        .liquidGlassSheen(CircleShape)
+                                }
+                                semantic.isNewYear -> {
+                                    Modifier.border(
+                                        width = 1.35.dp,
+                                        brush = Brush.linearGradient(
+                                            colors = listOf(
+                                                NewYearGold.copy(alpha = if (semantic.isDark) 0.78f else 0.88f),
+                                                NewYearFrost.copy(alpha = if (semantic.isDark) 0.48f else 0.65f)
+                                            )
+                                        ),
+                                        shape = CircleShape
+                                    )
+                                }
+                                else -> Modifier
+                            }
+                        )
                         .clickable(onClick = onClick)
                         .testTag("connect_button"),
                     contentAlignment = Alignment.Center
@@ -1470,6 +1552,7 @@ private fun ConnectionOrbitCard(
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = badgeBg,
+                    contentColor = badgeFg,
                     modifier = Modifier
                         .padding(top = 8.dp)
                         .testTag("dashboard_health_badge")
@@ -1499,6 +1582,7 @@ private fun ConnectionOrbitCard(
                     },
                     shape = RoundedCornerShape(50),
                     color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                     modifier = Modifier.testTag("dashboard_copy_proxy_address")
                 ) {
                     Row(
@@ -1592,6 +1676,7 @@ private fun ActiveServerPingPill(
             onClick = onClick,
             enabled = enabled,
             color = containerColor,
+            contentColor = contentColor,
             shape = RoundedCornerShape(50),
             modifier = Modifier.testTag("dashboard_ping_active_button")
         ) {
@@ -1725,6 +1810,7 @@ private fun QuickToggleTile(
     Surface(
         onClick = onClick,
         color = bg,
+        contentColor = if (active) fg else MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(18.dp),
         modifier = modifier.height(60.dp)
     ) {
@@ -1786,6 +1872,7 @@ private fun TelemetryCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
+        border = liquidGlassBorder(),
         shape = RoundedCornerShape(24.dp)
     ) {
         Column(

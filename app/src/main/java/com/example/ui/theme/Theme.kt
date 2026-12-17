@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -35,11 +36,13 @@ data class SemanticColors(
     val pingFast: Color,
     val pingMedium: Color,
     val pingSlow: Color,
-    val isDark: Boolean
+    val isDark: Boolean,
+    val isLiquidGlass: Boolean = false,
+    val isNewYear: Boolean = false
 )
 
 val LocalSemanticColors = staticCompositionLocalOf {
-    SemanticColors(PingFastLight, PingMediumLight, PingSlowLight, false)
+    SemanticColors(PingFastLight, PingMediumLight, PingSlowLight, false, false, false)
 }
 
 val HasuapShapes = Shapes(
@@ -55,6 +58,7 @@ fun HasuapTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     themePalette: AppThemePalette = AppThemePalette.JADE,
     dynamicColor: Boolean = true,
+    newYearTheme: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -66,8 +70,9 @@ fun HasuapTheme(
 
     val paletteSpec = themePalette.spec()
     val context = LocalContext.current
+    val useDynamic = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+        useDynamic -> {
             runCatching {
                 if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             }.getOrElse {
@@ -88,14 +93,22 @@ fun HasuapTheme(
         }
     }
 
-    val semantic = if (useDark) paletteSpec.darkSemantic else paletteSpec.lightSemantic
+    val baseSemantic = if (useDark) paletteSpec.darkSemantic else paletteSpec.lightSemantic
+    val semantic = baseSemantic.copy(
+        isLiquidGlass = baseSemantic.isLiquidGlass && !useDynamic,
+        isNewYear = newYearTheme
+    )
 
     CompositionLocalProvider(LocalSemanticColors provides semantic) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = HasuapTypography,
-            shapes = HasuapShapes,
-            content = content
-        )
+            shapes = HasuapShapes
+        ) {
+            CompositionLocalProvider(
+                LocalContentColor provides colorScheme.onBackground,
+                content = content
+            )
+        }
     }
 }

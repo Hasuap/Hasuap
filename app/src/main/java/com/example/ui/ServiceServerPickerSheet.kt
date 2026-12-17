@@ -602,6 +602,7 @@ fun ServiceServerPickerSheet(
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = semantic.pingFast.copy(alpha = 0.11f),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                             border = BorderStroke(1.2.dp, semantic.pingFast.copy(alpha = 0.42f)),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -738,7 +739,7 @@ fun ServiceServerPickerSheet(
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = semantic.pingFast,
-                                                contentColor = Color.Black
+                                                contentColor = if (semantic.isDark) Color(0xFF04261C) else Color.White
                                             ),
                                             modifier = Modifier
                                                 .heightIn(min = 42.dp)
@@ -952,6 +953,7 @@ private fun ServerMatchRow(
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = containerColor,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             border = if (item.status == ServerMatchStatus.AVAILABLE) {
                 BorderStroke(1.dp, statusColor.copy(alpha = 0.25f))
             } else null,

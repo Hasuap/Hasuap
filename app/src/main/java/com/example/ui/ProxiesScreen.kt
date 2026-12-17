@@ -111,6 +111,7 @@ import com.example.model.UiState
 import com.example.model.VpnProfile
 import com.example.model.WarpConfig
 import com.example.model.WarpMode
+import com.example.ui.theme.liquidGlassBorder
 import com.example.ui.theme.MonoTextStyle
 
 private enum class NodeSort { PING, NAME, RECENT }
@@ -694,11 +695,12 @@ private fun BuiltInWarpNodeCard(
     Card(
         onClick = onSelect,
         shape = RoundedCornerShape(20.dp),
-        border = if (selected) BorderStroke(1.8.dp, MaterialTheme.colorScheme.tertiary) else null,
+        border = if (selected) BorderStroke(1.8.dp, MaterialTheme.colorScheme.tertiary) else liquidGlassBorder(),
         colors = CardDefaults.cardColors(
             containerColor = if (selected)
                 MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)
-            else MaterialTheme.colorScheme.surfaceContainerLow
+            else MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -751,6 +753,7 @@ private fun BuiltInWarpNodeCard(
                         Text(
                             text = strings.warpPureTitle,
                             style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -874,11 +877,13 @@ private fun ProfileNodeCard(
 
     Card(
         shape = RoundedCornerShape(20.dp),
-        border = if (selected) BorderStroke(1.8.dp, MaterialTheme.colorScheme.primary) else null,
+        border = liquidGlassBorder(highlighted = selected)
+            ?: if (selected) BorderStroke(1.8.dp, MaterialTheme.colorScheme.primary) else null,
         colors = CardDefaults.cardColors(
             containerColor = if (selected)
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
-            else MaterialTheme.colorScheme.surfaceContainerLow
+            else MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -914,6 +919,7 @@ private fun ProfileNodeCard(
                     Text(
                         text = profile.name,
                         style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -1055,6 +1061,7 @@ private fun SubscriptionCard(
 
     Card(
         shape = RoundedCornerShape(20.dp),
+        border = liquidGlassBorder(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Column(

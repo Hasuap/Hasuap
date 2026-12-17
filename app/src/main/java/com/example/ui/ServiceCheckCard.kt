@@ -89,6 +89,7 @@ import com.example.core.ServiceCheckStatus
 import com.example.core.ServiceFailReason
 import com.example.i18n.LocalStrings
 import com.example.model.CustomServiceTile
+import com.example.ui.theme.liquidGlassBorder
 import com.example.ui.theme.LocalSemanticColors
 import com.example.ui.theme.MonoTextStyle
 import com.example.viewmodel.ServiceCheckUiState
@@ -157,6 +158,7 @@ fun ServiceCheckCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
+        border = liquidGlassBorder(),
         shape = RoundedCornerShape(24.dp)
     ) {
         Column(
@@ -485,6 +487,7 @@ private fun SummaryStatPill(
     Surface(
         modifier = modifier,
         color = color.copy(alpha = if (count > 0) 0.13f else 0.06f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(12.dp)
     ) {
         Row(

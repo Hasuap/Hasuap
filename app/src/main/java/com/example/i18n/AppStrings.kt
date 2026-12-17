@@ -411,6 +411,7 @@ interface AppStrings {
     val themePaletteLabel: String
     val themePaletteDynamicNote: String
     val themePaletteJade: String
+    val themePaletteLiquidGlass: String
     val themePaletteAmoled: String
     val themePaletteCobalt: String
     val themePaletteAmber: String
@@ -418,6 +419,9 @@ interface AppStrings {
     val themePaletteSakura: String
     val dynamicColorLabel: String
     val dynamicColorDesc: String
+    val newYearThemeTitle: String
+    val newYearThemeDesc: String
+    val newYearThemeBadge: String
     val appearanceThemeSection: String
     val settingsGuideTitle: String
     val settingsGuideDesc: String
@@ -1140,6 +1144,7 @@ object RussianStrings : AppStrings {
     override val themePaletteLabel = "Цветовая тема"
     override val themePaletteDynamicNote = "Сейчас активны системные цвета Material You. Нажмите любую палитру ниже, чтобы переключиться на неё."
     override val themePaletteJade = "Изумруд"
+    override val themePaletteLiquidGlass = "Жидкое стекло"
     override val themePaletteAmoled = "AMOLED Ночь"
     override val themePaletteCobalt = "Океан"
     override val themePaletteAmber = "Янтарь"
@@ -1147,6 +1152,9 @@ object RussianStrings : AppStrings {
     override val themePaletteSakura = "Сакура"
     override val dynamicColorLabel = "Динамические цвета Material You"
     override val dynamicColorDesc = "Адаптация палитры под обои (Android 12+)"
+    override val newYearThemeTitle = "Новогоднее оформление"
+    override val newYearThemeDesc = "Гирлянда, падающий снег и зимний блеск поверх любой темы"
+    override val newYearThemeBadge = "Новый год"
     override val settingsGuideTitle = "Справочник по настройкам"
     override val settingsGuideDesc = "Подробное описание каждого пункта, параметров по умолчанию и советов"
     override val settingsGuideBadge = "Гид"
@@ -1837,6 +1845,7 @@ object EnglishStrings : AppStrings {
     override val themePaletteLabel = "Color theme"
     override val themePaletteDynamicNote = "Material You wallpaper colors are currently active. Tap any palette below to switch to it."
     override val themePaletteJade = "Emerald Jade"
+    override val themePaletteLiquidGlass = "Liquid Glass"
     override val themePaletteAmoled = "AMOLED Midnight"
     override val themePaletteCobalt = "Ocean Cobalt"
     override val themePaletteAmber = "Amber Sunset"
@@ -1844,6 +1853,9 @@ object EnglishStrings : AppStrings {
     override val themePaletteSakura = "Rose Sakura"
     override val dynamicColorLabel = "Material You Dynamic Color"
     override val dynamicColorDesc = "Adapt colors to device wallpaper (Android 12+)"
+    override val newYearThemeTitle = "New Year theme"
+    override val newYearThemeDesc = "Fairy lights, snowfall, and winter glow layered on top of any theme"
+    override val newYearThemeBadge = "New Year"
     override val settingsGuideTitle = "Settings Guide"
     override val settingsGuideDesc = "Detailed explanation of every setting, defaults, and when to use each option"
     override val settingsGuideBadge = "Guide"

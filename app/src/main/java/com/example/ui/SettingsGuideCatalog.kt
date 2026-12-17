@@ -326,9 +326,19 @@ object SettingsGuideCatalog {
             targetSection = SettingsSection.APPEARANCE,
             title = "Язык, режим темы, цветовые палитры и Material You",
             defaultValue = "Русский • Системная • Material You / Изумруд",
-            summary = "Переключайте язык интерфейса (Русский / English), режим света (Системный / Светлый / Тёмный) и выбирайте одну из 6 готовых цветовых тем (включая «AMOLED Ночь» с чисто чёрным фоном) или адаптацию под обои Material You.",
-            recommendation = "Для OLED-экранов выберите палитру «AMOLED Ночь» и тёмный режим — это экономит батарею и снижает нагрузку на глаза ночью.",
-            keywords = listOf("тема", "палитра", "amoled", "цвет", "material you", "язык", "dark", "light")
+            summary = "Переключайте язык интерфейса (Русский / English), режим света (Системный / Светлый / Тёмный) и выбирайте одну из 7 тем: «Жидкое стекло» с полупрозрачными панелями и живой аурой на фоне, «AMOLED Ночь» с чисто чёрным фоном и другие палитры — или адаптацию под обои Material You.",
+            recommendation = "Попробуйте «Жидкое стекло» для стеклянного полупрозрачного интерфейса, а для максимальной экономии заряда на OLED-экранах — «AMOLED Ночь» в тёмном режиме.",
+            keywords = listOf("тема", "палитра", "жидкое стекло", "liquid glass", "стекло", "amoled", "цвет", "material you", "язык", "dark", "light")
+        ),
+        SettingsGuideEntry(
+            id = "appearance_new_year",
+            category = SettingsGuideCategory.APPEARANCE,
+            targetSection = SettingsSection.APPEARANCE,
+            title = "Новогоднее оформление (поверх любой темы)",
+            defaultValue = "Выключено",
+            summary = "Независимый праздничный слой, который накладывается поверх любой выбранной цветовой палитры, системных цветов Material You, а также светлого и тёмного режимов. Добавляет светящуюся гирлянду в верхней панели, мягкий снегопад со снежинками, морозно-золотую рамку карточек и праздничную орбиту кнопки подключения.",
+            recommendation = "Включайте для создания зимнего настроения в любой момент: цвета вашей текущей палитры и читаемость текста полностью сохраняются.",
+            keywords = listOf("новый год", "новогодняя", "снег", "снежинки", "гирлянда", "зима", "поверх темы", "праздник")
         ),
         SettingsGuideEntry(
             id = "appearance_tiles",
@@ -627,9 +637,19 @@ object SettingsGuideCatalog {
             targetSection = SettingsSection.APPEARANCE,
             title = "Language, Theme Mode, Color Palettes & Material You",
             defaultValue = "System • Material You / Emerald Jade",
-            summary = "Switch interface language (RU/EN), brightness mode (System/Light/Dark), and pick from 6 curated color palettes—including true-black AMOLED Midnight—or adapt automatically to your wallpaper via Material You.",
-            recommendation = "Pair Dark mode with AMOLED Midnight on OLED displays for pure black backgrounds and reduced power draw.",
-            keywords = listOf("theme", "palette", "amoled", "color", "material you", "language", "dark", "light")
+            summary = "Switch interface language (RU/EN), brightness mode (System/Light/Dark), and pick from 7 curated themes—including translucent Liquid Glass with an animated aurora backdrop and true-black AMOLED Midnight—or adapt automatically to your wallpaper via Material You.",
+            recommendation = "Try Liquid Glass for frosted translucent cards over shifting ambient gradients, or pair Dark mode with AMOLED Midnight on OLED displays to save battery.",
+            keywords = listOf("theme", "palette", "liquid glass", "glass", "amoled", "color", "material you", "language", "dark", "light")
+        ),
+        SettingsGuideEntry(
+            id = "appearance_new_year",
+            category = SettingsGuideCategory.APPEARANCE,
+            targetSection = SettingsSection.APPEARANCE,
+            title = "New Year Theme Layer (Works With Any Theme)",
+            defaultValue = "Disabled",
+            summary = "An independent festive atmosphere layer that composes on top of whichever color palette you pick—plus Material You dynamic colors in both Light and Dark modes. Adds twinkling fairy lights below the status bar, drifting snowflakes, frost-gold card rims, and festive ornaments around the connect button.",
+            recommendation = "Toggle anytime for a winter vibe without losing your chosen palette's colors, contrast, or transparency effects.",
+            keywords = listOf("new year", "winter", "snow", "snowfall", "garland", "fairy lights", "festive", "overlay")
         ),
         SettingsGuideEntry(
             id = "appearance_tiles",

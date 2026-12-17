@@ -88,6 +88,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.StealthKeepAliveConfig
 import com.example.data.TunnelMode
 import com.example.i18n.LocalStrings
+import com.example.ui.theme.liquidGlassBorder
+import com.example.ui.theme.liquidGlassTopBarColors
 import com.example.ui.theme.LocalSemanticColors
 import com.example.ui.theme.MonoTextStyle
 import com.example.vpn.HasuapVpnService
@@ -158,6 +160,7 @@ internal fun AdvancedStealthSubScreen(
                     overflow = TextOverflow.Ellipsis
                 )
             },
+            colors = liquidGlassTopBarColors(),
             navigationIcon = {
                 IconButton(
                     onClick = onBack,
@@ -555,6 +558,7 @@ internal fun AdvancedStealthSubScreen(
                 item {
                     Card(
                         shape = RoundedCornerShape(22.dp),
+                        border = liquidGlassBorder(),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                         ),
@@ -621,6 +625,7 @@ internal fun AdvancedStealthSubScreen(
                         }
                         Card(
                             shape = RoundedCornerShape(22.dp),
+                            border = liquidGlassBorder(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                             )
@@ -948,6 +953,7 @@ private fun StealthSectionBlock(
         }
         Card(
             shape = RoundedCornerShape(22.dp),
+            border = liquidGlassBorder(),
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
             )

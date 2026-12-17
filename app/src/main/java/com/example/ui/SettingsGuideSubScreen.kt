@@ -56,6 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.i18n.AppStrings
 import com.example.i18n.LocalStrings
+import com.example.ui.theme.liquidGlassBorder
+import com.example.ui.theme.liquidGlassTopBarColors
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -79,6 +81,7 @@ internal fun SettingsGuideSubScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
+            colors = liquidGlassTopBarColors(),
             title = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -214,6 +217,7 @@ internal fun SettingsGuideSubScreen(
                     item {
                         Card(
                             shape = RoundedCornerShape(22.dp),
+                            border = liquidGlassBorder(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                             )
@@ -272,6 +276,7 @@ private fun SettingsGuideEntryCard(
 ) {
     Card(
         shape = RoundedCornerShape(22.dp),
+        border = liquidGlassBorder(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),

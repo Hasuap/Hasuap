@@ -80,6 +80,8 @@ import com.example.model.RuleAction
 import com.example.model.RuleMatchType
 import com.example.model.SplitTunnelMode
 import com.example.model.TunnelSettings
+import com.example.ui.theme.liquidGlassBorder
+import com.example.ui.theme.liquidGlassTopBarColors
 import com.example.ui.theme.MonoTextStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -113,6 +115,7 @@ internal fun RoutingSettingsSubScreen(
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(strings.settingsItemRoutingTitle) },
+            colors = liquidGlassTopBarColors(),
             navigationIcon = {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("routing_back_button")) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.close)
@@ -266,6 +269,7 @@ internal fun RoutingSettingsSubScreen(
                     items(rules, key = { it.id }) { rule ->
                         Card(
                             shape = RoundedCornerShape(18.dp),
+                            border = liquidGlassBorder(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                             )
@@ -398,6 +402,7 @@ internal fun SplitTunnelSubScreen(
                     overflow = TextOverflow.Ellipsis
                 )
             },
+            colors = liquidGlassTopBarColors(),
             navigationIcon = {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("split_tunnel_back_button")) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.close)
@@ -574,7 +579,8 @@ internal fun SplitTunnelSubScreen(
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (checked)
                                     MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                                else MaterialTheme.colorScheme.surfaceContainerLow
+                                else MaterialTheme.colorScheme.surfaceContainerLow,
+                                contentColor = MaterialTheme.colorScheme.onSurface
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -602,6 +608,7 @@ internal fun SplitTunnelSubScreen(
                                                 style = MaterialTheme.typography.bodyLarge.copy(
                                                     fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal
                                                 ),
+                                                color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f, fill = false)

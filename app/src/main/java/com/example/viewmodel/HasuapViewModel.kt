@@ -96,6 +96,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
@@ -209,6 +211,7 @@ class HasuapViewModel(
     private var applyMatchedJob: Job? = null
     private var dropRecoveryJob: Job? = null
     private var lastHandledDropEventId: Long = 0L
+    private val settingsMutationMutex = Mutex()
     @Volatile
     private var cachedServiceMatch: CachedServiceMatch? = null
     private val serviceMatchCacheVersion = MutableStateFlow(0L)
@@ -259,7 +262,7 @@ class HasuapViewModel(
 
     val localPrefs = prefsRepo.prefs.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
+        started = SharingStarted.Eagerly,
         initialValue = com.example.data.LocalAppPrefs()
     )
 
@@ -289,7 +292,7 @@ class HasuapViewModel(
             if (fs == null && err is CancellationException) throw err
             emit(localVault.currentSnapshot().settings)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), initialVaultSnapshot.settings)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, initialVaultSnapshot.settings)
 
     val profiles: StateFlow<List<VpnProfile>> = profilesState
         .map { (it as? UiState.Success)?.data ?: emptyList() }
@@ -549,8 +552,8 @@ class HasuapViewModel(
         dropRecoveryJob = safeLaunch {
             LiveLogBuffer.i("Watchdog", "Coordinating recovery after drop: $reason")
             emitMessage(currentStrings().msgDropReconnecting)
-            val cfg = settings.value
-            var nodeList = profiles.value
+            val cfg = localVault.currentSnapshot().settings
+            var nodeList = localVault.currentSnapshot().profiles
             val customTiles = localPrefs.value.customServiceTiles
             val failedId = localPrefs.value.selectedProfileId
             val isPureWarp = cfg.warpConfig.enabled && cfg.warpConfig.modeEnum == WarpMode.DIRECT
@@ -757,8 +760,8 @@ class HasuapViewModel(
             stopAndAwaitServicePicker()
             var startedService = false
             try {
-                var cfg = overrideSettings ?: settings.value
-                var nodeList = profiles.value
+                var cfg = overrideSettings ?: localVault.currentSnapshot().settings
+                var nodeList = profiles.value.ifEmpty { localVault.currentSnapshot().profiles }
                 val customServiceTiles = localPrefs.value.customServiceTiles
                 val hasWarpDirect = cfg.warpConfig.enabled && cfg.warpConfig.modeEnum == WarpMode.DIRECT
 
@@ -778,8 +781,9 @@ class HasuapViewModel(
                     }
                     var abortLaunch = false
                     registered.onSuccess { updatedWarp ->
-                        cfg = cfg.copy(warpConfig = updatedWarp)
-                        repository.saveTunnelSettings(cfg)
+                        cfg = mutateTunnelSettingsLocked { current ->
+                            current.copy(warpConfig = updatedWarp)
+                        }.getOrNull()?.second ?: cfg.copy(warpConfig = updatedWarp)
                         emitMessage(currentStrings().msgWarpRegistered)
                     }.onFailure { err ->
                         LiveLogBuffer.e("WARP", "Auto-register on connect failed: ${err.message}")
@@ -1070,26 +1074,34 @@ class HasuapViewModel(
 
     // --- Selection & Latency Probing ---
 
+    private suspend fun mutateTunnelSettingsLocked(
+        transform: (TunnelSettings) -> TunnelSettings
+    ): Result<Pair<TunnelSettings, TunnelSettings>> = settingsMutationMutex.withLock {
+        val prev = localVault.currentSnapshot().settings
+        val next = transform(prev)
+        repository.saveTunnelSettings(next).map { prev to next }
+    }
+
     fun selectProfile(profile: VpnProfile) {
         safeLaunch {
             prefsRepo.setSelectedProfileId(profile.id)
-            val cfg = localVault.currentSnapshot().settings
-            val wasPureWarp = cfg.warpConfig.enabled && cfg.warpConfig.modeEnum == WarpMode.DIRECT
-            val updated = if (cfg.selectionModeEnum != SelectionMode.MANUAL || wasPureWarp) {
-                cfg.copy(
-                    selectionMode = SelectionMode.MANUAL.key,
-                    warpConfig = if (wasPureWarp) {
-                        cfg.warpConfig.copy(enabled = false, mode = WarpMode.PROXY_TO_WARP.key)
-                    } else {
-                        cfg.warpConfig
-                    }
-                ).also { next ->
-                    repository.saveTunnelSettings(next)
-                        .onFailure { emitMessage(it.localizedMessage ?: "Settings save error") }
+            var updated = localVault.currentSnapshot().settings
+            mutateTunnelSettingsLocked { cfg ->
+                val wasPureWarp = cfg.warpConfig.enabled && cfg.warpConfig.modeEnum == WarpMode.DIRECT
+                if (cfg.selectionModeEnum != SelectionMode.MANUAL || wasPureWarp) {
+                    cfg.copy(
+                        selectionMode = SelectionMode.MANUAL.key,
+                        warpConfig = if (wasPureWarp) {
+                            cfg.warpConfig.copy(enabled = false, mode = WarpMode.PROXY_TO_WARP.key)
+                        } else {
+                            cfg.warpConfig
+                        }
+                    )
+                } else {
+                    cfg
                 }
-            } else {
-                cfg
-            }
+            }.onSuccess { (_, next) -> updated = next }
+                .onFailure { emitMessage(it.localizedMessage ?: "Settings save error") }
             LiveLogBuffer.i("Proxy", "Selected node: ${profile.name} (${profile.protocol}/${profile.security})")
             val curState = connectionState.value
             if (curState == ConnectionState.CONNECTED || curState == ConnectionState.CONNECTING) {
@@ -1104,18 +1116,18 @@ class HasuapViewModel(
 
     fun setSelectionMode(mode: SelectionMode) {
         safeLaunch {
-            val current = localVault.currentSnapshot().settings
-            val wasPureWarp = current.warpConfig.enabled && current.warpConfig.modeEnum == WarpMode.DIRECT
-            val updated = current.copy(
-                selectionMode = mode.key,
-                warpConfig = if (wasPureWarp) {
-                    current.warpConfig.copy(enabled = false, mode = WarpMode.PROXY_TO_WARP.key)
-                } else {
-                    current.warpConfig
-                }
-            )
-            repository.saveTunnelSettings(updated)
-                .onFailure { emitMessage(it.localizedMessage ?: "Settings save error") }
+            val result = mutateTunnelSettingsLocked { current ->
+                val wasPureWarp = current.warpConfig.enabled && current.warpConfig.modeEnum == WarpMode.DIRECT
+                current.copy(
+                    selectionMode = mode.key,
+                    warpConfig = if (wasPureWarp) {
+                        current.warpConfig.copy(enabled = false, mode = WarpMode.PROXY_TO_WARP.key)
+                    } else {
+                        current.warpConfig
+                    }
+                )
+            }.onFailure { emitMessage(it.localizedMessage ?: "Settings save error") }
+            val updated = result.getOrNull()?.second ?: localVault.currentSnapshot().settings
             LiveLogBuffer.i("Proxy", "Selection mode -> ${mode.key}")
             val curState = connectionState.value
             if ((curState == ConnectionState.CONNECTED || curState == ConnectionState.CONNECTING) &&
@@ -1131,16 +1143,16 @@ class HasuapViewModel(
 
     fun selectPureWarp() {
         safeLaunch {
-            val current = localVault.currentSnapshot().settings
-            val updated = current.copy(
-                activePreset = IncyPreset.CUSTOM.key,
-                warpConfig = current.warpConfig.copy(
-                    enabled = true,
-                    mode = WarpMode.DIRECT.key
+            val result = mutateTunnelSettingsLocked { current ->
+                current.copy(
+                    activePreset = IncyPreset.CUSTOM.key,
+                    warpConfig = current.warpConfig.copy(
+                        enabled = true,
+                        mode = WarpMode.DIRECT.key
+                    )
                 )
-            )
-            repository.saveTunnelSettings(updated)
-                .onFailure { emitMessage(it.localizedMessage ?: "Settings save error") }
+            }.onFailure { emitMessage(it.localizedMessage ?: "Settings save error") }
+            val updated = result.getOrNull()?.second ?: localVault.currentSnapshot().settings
             LiveLogBuffer.i("Proxy", "Selection mode -> pure Cloudflare WARP (direct)")
             if (connectionState.value == ConnectionState.CONNECTED) {
                 launchTunnelAfterPermission(
@@ -1264,7 +1276,7 @@ class HasuapViewModel(
                 }
                 LiveLogBuffer.d("UrlTest", "${profile.name}: ${if (ms > 0) "${ms}ms" else "timeout"} (direct)")
 
-                val curSettings = settings.value
+                val curSettings = localVault.currentSnapshot().settings
                 if (curSettings.autoSelectConfig.strategyEnum == AutoSelectStrategy.FASTEST) {
                     val speeds = withTimeoutOrNull(14_000L) {
                         ServerSpeedProber.measureAllDownloadSpeeds(
@@ -1290,7 +1302,7 @@ class HasuapViewModel(
         safeLaunch {
             _pingingIds.value = _pingingIds.value + profile.id
             try {
-                val curSettings = settings.value
+                val curSettings = localVault.currentSnapshot().settings
                 val ms = withTimeoutOrNull(6_500L) {
                     LatencyProber.measureProfile(profile)
                 } ?: LatencyProber.PING_TIMEOUT
@@ -1341,7 +1353,7 @@ class HasuapViewModel(
         if (list.isEmpty() || _isPingingAll.value) return
         _isPingingAll.value = true
         val activeId = activeProfile.value?.id
-        val curSettings = settings.value
+        val curSettings = localVault.currentSnapshot().settings
         val isPureWarp = curSettings.warpConfig.enabled &&
             curSettings.warpConfig.modeEnum == WarpMode.DIRECT
         val collected = ConcurrentHashMap<String, Int>()
@@ -1793,7 +1805,7 @@ class HasuapViewModel(
             )
         }
 
-        val cfg = settings.value
+        val cfg = localVault.currentSnapshot().settings
         val currentActiveId = activeProfile.value?.id
         servicePickerJob = safeLaunch {
             try {
@@ -1818,7 +1830,7 @@ class HasuapViewModel(
                 if (availResults.isNotEmpty()) {
                     val winner = ServiceServerMatcher.selectBestWorkingResult(
                         availResults,
-                        settings.value.autoSelectConfig
+                        localVault.currentSnapshot().settings.autoSelectConfig
                     )
                     cachedServiceMatch = CachedServiceMatch(
                         targetKey = "${target.id}:${target.url}",
@@ -1872,20 +1884,22 @@ class HasuapViewModel(
             runCatching { prevApply?.join() }
             stopAndAwaitServicePicker()
             prefsRepo.setSelectedProfileId(profile.id)
-            val cfg = settings.value
-            val wasPureWarp = cfg.warpConfig.enabled && cfg.warpConfig.modeEnum == WarpMode.DIRECT
-            val updated = if (cfg.selectionModeEnum != SelectionMode.MANUAL || wasPureWarp) {
-                cfg.copy(
-                    selectionMode = SelectionMode.MANUAL.key,
-                    warpConfig = if (wasPureWarp) {
-                        cfg.warpConfig.copy(enabled = false, mode = WarpMode.PROXY_TO_WARP.key)
-                    } else {
-                        cfg.warpConfig
-                    }
-                ).also { repository.saveTunnelSettings(it) }
-            } else {
-                cfg
-            }
+            var updated = localVault.currentSnapshot().settings
+            mutateTunnelSettingsLocked { cfg ->
+                val wasPureWarp = cfg.warpConfig.enabled && cfg.warpConfig.modeEnum == WarpMode.DIRECT
+                if (cfg.selectionModeEnum != SelectionMode.MANUAL || wasPureWarp) {
+                    cfg.copy(
+                        selectionMode = SelectionMode.MANUAL.key,
+                        warpConfig = if (wasPureWarp) {
+                            cfg.warpConfig.copy(enabled = false, mode = WarpMode.PROXY_TO_WARP.key)
+                        } else {
+                            cfg.warpConfig
+                        }
+                    )
+                } else {
+                    cfg
+                }
+            }.onSuccess { (_, next) -> updated = next }
             LiveLogBuffer.i("ServiceMatch", "Applied matched server '${profile.name}' for '$targetName'")
             emitMessage(String.format(currentStrings().servicePickerSelectedMsg, profile.name, targetName))
 
@@ -2150,10 +2164,8 @@ class HasuapViewModel(
 
     fun updateSettings(transform: (TunnelSettings) -> TunnelSettings) {
         safeLaunch {
-            val prev = localVault.currentSnapshot().settings
-            val next = transform(prev)
-            repository.saveTunnelSettings(next)
-                .onSuccess {
+            mutateTunnelSettingsLocked(transform)
+                .onSuccess { (prev, next) ->
                     val splitChanged = prev.splitTunnelMode != next.splitTunnelMode ||
                         prev.splitTunnelPackages != next.splitTunnelPackages
                     val stealth = localPrefs.value.stealth
@@ -2191,29 +2203,31 @@ class HasuapViewModel(
                     return@safeLaunch
                 }
             }
-            val current = localVault.currentSnapshot().settings
-            val wasPureWarp = current.warpConfig.enabled && current.warpConfig.modeEnum == WarpMode.DIRECT
-            val nextAutoCfg = current.autoSelectConfig.copy(
-                targetServiceId = cleanId,
-                targetServiceUrl = if (cleanId == ServiceReachabilityChecker.CUSTOM_TARGET_ID) cleanUrl else ""
-            )
-            val resolved = nextAutoCfg.resolveTargetService(customTiles)
-            val nextMode = if (resolved != null && switchToAutoIfManual && current.selectionModeEnum == SelectionMode.MANUAL) {
-                SelectionMode.URLTEST.key
-            } else {
-                current.selectionMode
-            }
-            val next = current.copy(
-                selectionMode = nextMode,
-                warpConfig = if (resolved != null && wasPureWarp) {
-                    current.warpConfig.copy(enabled = false, mode = WarpMode.PROXY_TO_WARP.key)
+            var resolvedTarget: ServiceTarget? = null
+            mutateTunnelSettingsLocked { current ->
+                val wasPureWarp = current.warpConfig.enabled && current.warpConfig.modeEnum == WarpMode.DIRECT
+                val nextAutoCfg = current.autoSelectConfig.copy(
+                    targetServiceId = cleanId,
+                    targetServiceUrl = if (cleanId == ServiceReachabilityChecker.CUSTOM_TARGET_ID) cleanUrl else ""
+                )
+                resolvedTarget = nextAutoCfg.resolveTargetService(customTiles)
+                val nextMode = if (resolvedTarget != null && switchToAutoIfManual && current.selectionModeEnum == SelectionMode.MANUAL) {
+                    SelectionMode.URLTEST.key
                 } else {
-                    current.warpConfig
-                },
-                autoSelectConfig = nextAutoCfg
-            )
-            repository.saveTunnelSettings(next)
-                .onSuccess {
+                    current.selectionMode
+                }
+                current.copy(
+                    selectionMode = nextMode,
+                    warpConfig = if (resolvedTarget != null && wasPureWarp) {
+                        current.warpConfig.copy(enabled = false, mode = WarpMode.PROXY_TO_WARP.key)
+                    } else {
+                        current.warpConfig
+                    },
+                    autoSelectConfig = nextAutoCfg
+                )
+            }
+                .onSuccess { (_, next) ->
+                    val resolved = resolvedTarget
                     if (resolved == null) {
                         cachedServiceMatch = null
                         serviceMatchCacheVersion.value = System.currentTimeMillis()
@@ -2248,7 +2262,6 @@ class HasuapViewModel(
         val pickerState = _servicePickerState.value
         val resolvedId = (serviceId ?: pickerState.selectedTargetId).trim()
         val resolvedCustomUrl = (customUrl ?: pickerState.customUrlInput).trim()
-        val customTiles = localPrefs.value.customServiceTiles
 
         val targetObj = if (resolvedId == ServiceReachabilityChecker.CUSTOM_TARGET_ID) {
             val parsed = ServiceReachabilityChecker.buildCustomTarget(resolvedCustomUrl)
@@ -2271,29 +2284,30 @@ class HasuapViewModel(
         _servicePickerState.update { it.copy(isOpen = false, customUrlError = false) }
         safeLaunch {
             stopAndAwaitServicePicker()
-            val current = localVault.currentSnapshot().settings
-            val wasPureWarp = current.warpConfig.enabled && current.warpConfig.modeEnum == WarpMode.DIRECT
-            val next = current.copy(
-                selectionMode = if (current.selectionModeEnum == SelectionMode.MANUAL) {
-                    SelectionMode.URLTEST.key
-                } else {
-                    current.selectionMode
-                },
-                warpConfig = if (wasPureWarp) {
-                    current.warpConfig.copy(enabled = false, mode = WarpMode.PROXY_TO_WARP.key)
-                } else {
-                    current.warpConfig
-                },
-                autoSelectConfig = current.autoSelectConfig.copy(
-                    targetServiceId = targetObj.id,
-                    targetServiceUrl = if (targetObj.id == ServiceReachabilityChecker.CUSTOM_TARGET_ID) {
-                        resolvedCustomUrl
+            val savedResult = mutateTunnelSettingsLocked { current ->
+                val wasPureWarp = current.warpConfig.enabled && current.warpConfig.modeEnum == WarpMode.DIRECT
+                current.copy(
+                    selectionMode = if (current.selectionModeEnum == SelectionMode.MANUAL) {
+                        SelectionMode.URLTEST.key
                     } else {
-                        ""
-                    }
+                        current.selectionMode
+                    },
+                    warpConfig = if (wasPureWarp) {
+                        current.warpConfig.copy(enabled = false, mode = WarpMode.PROXY_TO_WARP.key)
+                    } else {
+                        current.warpConfig
+                    },
+                    autoSelectConfig = current.autoSelectConfig.copy(
+                        targetServiceId = targetObj.id,
+                        targetServiceUrl = if (targetObj.id == ServiceReachabilityChecker.CUSTOM_TARGET_ID) {
+                            resolvedCustomUrl
+                        } else {
+                            ""
+                        }
+                    )
                 )
-            )
-            repository.saveTunnelSettings(next)
+            }
+            val next = savedResult.getOrNull()?.second ?: localVault.currentSnapshot().settings
             prepareAndLaunchTunnel(
                 stealth = localPrefs.value.stealth,
                 onRequestVpnPermission = onRequestVpnPermission,
@@ -2305,21 +2319,24 @@ class HasuapViewModel(
 
     fun updateAutoSelectSettings(transform: (TunnelSettings) -> TunnelSettings) {
         safeLaunch {
-            val current = localVault.currentSnapshot().settings
             val customTiles = localPrefs.value.customServiceTiles
-            val prevKey = current.autoSelectConfig.targetCacheKey(customTiles)
-            val transformed = transform(current)
-            val next = transformed.copy(
-                selectionMode = current.selectionMode,
-                warpConfig = current.warpConfig
-            )
-            val nextKey = next.autoSelectConfig.targetCacheKey(customTiles)
-            if (prevKey != nextKey) {
-                if (nextKey == null) cachedServiceMatch = null
-                serviceMatchCacheVersion.value = System.currentTimeMillis()
+            var prevKey: String? = null
+            var nextKey: String? = null
+            mutateTunnelSettingsLocked { current ->
+                prevKey = current.autoSelectConfig.targetCacheKey(customTiles)
+                val transformed = transform(current)
+                transformed.copy(
+                    selectionMode = current.selectionMode,
+                    warpConfig = current.warpConfig
+                ).also { next ->
+                    nextKey = next.autoSelectConfig.targetCacheKey(customTiles)
+                }
             }
-            repository.saveTunnelSettings(next)
-                .onSuccess {
+                .onSuccess { (_, next) ->
+                    if (prevKey != nextKey) {
+                        if (nextKey == null) cachedServiceMatch = null
+                        serviceMatchCacheVersion.value = System.currentTimeMillis()
+                    }
                     val verifiedIds = activeCachedVerifiedIds(next, customTiles, profiles.value)
                     val pool = if (!verifiedIds.isNullOrEmpty()) {
                         profiles.value.filter { it.id in verifiedIds }.ifEmpty { profiles.value }
@@ -2350,7 +2367,7 @@ class HasuapViewModel(
 
     private suspend fun registerWarpViaProxy(
         warpConfig: WarpConfig,
-        cfg: TunnelSettings = settings.value,
+        cfg: TunnelSettings = localVault.currentSnapshot().settings,
         nodeList: List<VpnProfile> = profiles.value,
         preferredId: String? = localPrefs.value.selectedProfileId
     ): Result<WarpConfig> {
@@ -2386,14 +2403,15 @@ class HasuapViewModel(
         safeLaunch {
             _isRegisteringWarp.value = true
             try {
-                registerWarpViaProxy(settings.value.warpConfig)
+                val initialSnap = localVault.currentSnapshot().settings
+                registerWarpViaProxy(initialSnap.warpConfig, cfg = initialSnap)
                     .onSuccess { updatedWarp ->
-                        repository.saveTunnelSettings(
-                            settings.value.copy(
+                        mutateTunnelSettingsLocked { current ->
+                            current.copy(
                                 warpConfig = updatedWarp,
                                 activePreset = IncyPreset.CUSTOM.key
                             )
-                        )
+                        }
                         emitMessage(currentStrings().msgWarpRegistered)
                     }
                     .onFailure { err ->
@@ -2462,7 +2480,7 @@ class HasuapViewModel(
     }
 
     fun saveWarpAsNode() {
-        val warp = settings.value.warpConfig
+        val warp = localVault.currentSnapshot().settings.warpConfig
         if (warp.privateKey.isBlank()) {
             emitMessage(currentStrings().msgValidationError)
             return
@@ -2555,10 +2573,12 @@ class HasuapViewModel(
     }
 
     fun toggleSplitPackage(packageName: String) {
-        val current = settings.value.splitTunnelPackages
-        val updated = if (packageName in current) current - packageName
-        else (current + packageName).take(300)
-        updateSettings { it.copy(splitTunnelPackages = updated) }
+        updateSettings { cur ->
+            val current = cur.splitTunnelPackages
+            val updated = if (packageName in current) current - packageName
+            else (current + packageName).take(300)
+            cur.copy(splitTunnelPackages = updated)
+        }
     }
 
     // --- Export / Import via SAF ---
@@ -2589,7 +2609,7 @@ class HasuapViewModel(
                 profiles = profiles.value,
                 subscriptions = subscriptions.value,
                 rules = routingRules.value,
-                settings = settings.value
+                settings = localVault.currentSnapshot().settings
             )
                 .onSuccess { emitMessage(currentStrings().msgExportSuccess) }
                 .onFailure { emitMessage(String.format(currentStrings().msgExportFailed, it.message ?: it.javaClass.simpleName)) }
@@ -2646,6 +2666,10 @@ class HasuapViewModel(
 
     fun setDynamicColor(enabled: Boolean) {
         safeLaunch { prefsRepo.setDynamicColor(enabled) }
+    }
+
+    fun setNewYearTheme(enabled: Boolean) {
+        safeLaunch { prefsRepo.setNewYearTheme(enabled) }
     }
 
     fun setPingAutoRefresh(enabled: Boolean, minutes: Int) {
@@ -2903,36 +2927,38 @@ class HasuapViewModel(
             }
             QuickSetupTileId.WARP_DETOUR -> {
                 safeLaunch {
-                    val cur = settings.value
-                    val nonWarpServersExist = profiles.value.any { it.protocolEnum != ProtocolType.WARP }
-                    val isPureWarpNow = cur.warpConfig.enabled && cur.warpConfig.modeEnum == WarpMode.DIRECT
-                    val nextEnabled = !cur.warpConfig.enabled
-                    val nextMode = when {
-                        // In any non-WARP server selection, the WARP tile chains WARP additionally
-                        // (PROXY_TO_WARP / WARP_TO_PROXY / WARP_IN_WARP) rather than replacing the server.
-                        nonWarpServersExist && !isPureWarpNow && cur.warpConfig.modeEnum == WarpMode.DIRECT ->
-                            WarpMode.PROXY_TO_WARP.key
-                        nonWarpServersExist && !nextEnabled && cur.warpConfig.modeEnum == WarpMode.DIRECT ->
-                            WarpMode.PROXY_TO_WARP.key
-                        else -> cur.warpConfig.mode
+                    val result = mutateTunnelSettingsLocked { cur ->
+                        val nonWarpServersExist = profiles.value.any { it.protocolEnum != ProtocolType.WARP }
+                        val isPureWarpNow = cur.warpConfig.enabled && cur.warpConfig.modeEnum == WarpMode.DIRECT
+                        val nextEnabled = !cur.warpConfig.enabled
+                        val nextMode = when {
+                            // In any non-WARP server selection, the WARP tile chains WARP additionally
+                            // (PROXY_TO_WARP / WARP_TO_PROXY / WARP_IN_WARP) rather than replacing the server.
+                            nonWarpServersExist && !isPureWarpNow && cur.warpConfig.modeEnum == WarpMode.DIRECT ->
+                                WarpMode.PROXY_TO_WARP.key
+                            nonWarpServersExist && !nextEnabled && cur.warpConfig.modeEnum == WarpMode.DIRECT ->
+                                WarpMode.PROXY_TO_WARP.key
+                            else -> cur.warpConfig.mode
+                        }
+                        cur.copy(
+                            activePreset = IncyPreset.CUSTOM.key,
+                            warpConfig = cur.warpConfig.copy(
+                                enabled = nextEnabled,
+                                mode = nextMode
+                            )
+                        )
                     }
-                    val next = cur.copy(
-                        activePreset = IncyPreset.CUSTOM.key,
-                        warpConfig = cur.warpConfig.copy(
-                            enabled = nextEnabled,
-                            mode = nextMode
+                    result.getOrNull()?.second?.let { next ->
+                        LiveLogBuffer.i(
+                            "WARP",
+                            "Quick tile WARP -> enabled=${next.warpConfig.enabled}, mode=${next.warpConfig.mode}"
                         )
-                    )
-                    repository.saveTunnelSettings(next)
-                    LiveLogBuffer.i(
-                        "WARP",
-                        "Quick tile WARP -> enabled=$nextEnabled, mode=${next.warpConfig.mode}"
-                    )
-                    if (connectionState.value == ConnectionState.CONNECTED) {
-                        launchTunnelAfterPermission(
-                            overrideSettings = next,
-                            skipAutoProbe = true
-                        )
+                        if (connectionState.value == ConnectionState.CONNECTED) {
+                            launchTunnelAfterPermission(
+                                overrideSettings = next,
+                                skipAutoProbe = true
+                            )
+                        }
                     }
                 }
             }

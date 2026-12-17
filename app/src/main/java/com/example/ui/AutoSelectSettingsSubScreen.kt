@@ -73,6 +73,7 @@ import com.example.model.CustomServiceTile
 import com.example.model.SelectionMode
 import com.example.model.TunnelSettings
 import com.example.model.VpnProfile
+import com.example.ui.theme.liquidGlassTopBarColors
 import com.example.ui.theme.MonoTextStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -191,6 +192,7 @@ internal fun AutoSelectSettingsSubScreen(
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(strings.autoSelectSettingsTitle) },
+            colors = liquidGlassTopBarColors(),
             navigationIcon = {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("autoselect_back_button")) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.close)
@@ -216,6 +218,7 @@ internal fun AutoSelectSettingsSubScreen(
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -285,6 +288,13 @@ internal fun AutoSelectSettingsSubScreen(
                             }
                             OutlinedButton(
                                 onClick = {
+                                    onSaveAutoSelectSettings { cur ->
+                                        cur.copy(
+                                            autoSelectConfig = cur.autoSelectConfig.copy(
+                                                strategy = strategy.key
+                                            )
+                                        )
+                                    }
                                     if (isFastestStrategy) onMeasureDownloadSpeeds() else onPingAll()
                                 },
                                 enabled = !isPingingAll && profiles.isNotEmpty(),
@@ -351,6 +361,7 @@ internal fun AutoSelectSettingsSubScreen(
                                     } else {
                                         MaterialTheme.colorScheme.surfaceContainerLow
                                     },
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
                                     border = BorderStroke(
                                         width = if (selected) 1.5.dp else 1.dp,
                                         color = if (selected) {
@@ -364,7 +375,16 @@ internal fun AutoSelectSettingsSubScreen(
                                         .heightIn(min = 48.dp)
                                         .selectable(
                                             selected = selected,
-                                            onClick = { strategy = option },
+                                            onClick = {
+                                                strategy = option
+                                                onSaveAutoSelectSettings { cur ->
+                                                    cur.copy(
+                                                        autoSelectConfig = cur.autoSelectConfig.copy(
+                                                            strategy = option.key
+                                                        )
+                                                    )
+                                                }
+                                            },
                                             role = Role.RadioButton
                                         )
                                         .testTag("autoselect_strategy_${option.key}")
@@ -411,10 +431,24 @@ internal fun AutoSelectSettingsSubScreen(
                             description = strings.autoSelectServiceToggleDesc,
                             checked = serviceAutoEnabled,
                             onCheckedChange = { checked ->
-                                targetServiceId = if (checked) {
+                                val nextId = if (checked) {
                                     targetServiceId.ifBlank { ServiceReachabilityChecker.targets.first().id }
                                 } else {
                                     ""
+                                }
+                                targetServiceId = nextId
+                                onSaveAutoSelectSettings { cur ->
+                                    cur.copy(
+                                        autoSelectConfig = cur.autoSelectConfig.copy(
+                                            strategy = strategy.key,
+                                            targetServiceId = nextId,
+                                            targetServiceUrl = if (nextId == ServiceReachabilityChecker.CUSTOM_TARGET_ID) {
+                                                targetServiceUrl.trim()
+                                            } else {
+                                                ""
+                                            }
+                                        )
+                                    )
                                 }
                             },
                             modifier = Modifier.testTag("autoselect_service_switch")
@@ -430,7 +464,19 @@ internal fun AutoSelectSettingsSubScreen(
                                 ) {
                                     FilterChip(
                                         selected = targetServiceId == ServiceReachabilityChecker.CUSTOM_TARGET_ID,
-                                        onClick = { targetServiceId = ServiceReachabilityChecker.CUSTOM_TARGET_ID },
+                                        onClick = {
+                                            val nextId = ServiceReachabilityChecker.CUSTOM_TARGET_ID
+                                            targetServiceId = nextId
+                                            onSaveAutoSelectSettings { cur ->
+                                                cur.copy(
+                                                    autoSelectConfig = cur.autoSelectConfig.copy(
+                                                        strategy = strategy.key,
+                                                        targetServiceId = nextId,
+                                                        targetServiceUrl = targetServiceUrl.trim()
+                                                    )
+                                                )
+                                            }
+                                        },
                                         leadingIcon = {
                                             Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(16.dp))
                                         },
@@ -440,7 +486,18 @@ internal fun AutoSelectSettingsSubScreen(
                                     customTargets.forEach { target ->
                                         FilterChip(
                                             selected = targetServiceId == target.id,
-                                            onClick = { targetServiceId = target.id },
+                                            onClick = {
+                                                targetServiceId = target.id
+                                                onSaveAutoSelectSettings { cur ->
+                                                    cur.copy(
+                                                        autoSelectConfig = cur.autoSelectConfig.copy(
+                                                            strategy = strategy.key,
+                                                            targetServiceId = target.id,
+                                                            targetServiceUrl = ""
+                                                        )
+                                                    )
+                                                }
+                                            },
                                             leadingIcon = {
                                                 Icon(Icons.Rounded.TravelExplore, contentDescription = null, modifier = Modifier.size(16.dp))
                                             },
@@ -451,7 +508,18 @@ internal fun AutoSelectSettingsSubScreen(
                                     ServiceReachabilityChecker.targets.forEach { target ->
                                         FilterChip(
                                             selected = targetServiceId == target.id,
-                                            onClick = { targetServiceId = target.id },
+                                            onClick = {
+                                                targetServiceId = target.id
+                                                onSaveAutoSelectSettings { cur ->
+                                                    cur.copy(
+                                                        autoSelectConfig = cur.autoSelectConfig.copy(
+                                                            strategy = strategy.key,
+                                                            targetServiceId = target.id,
+                                                            targetServiceUrl = ""
+                                                        )
+                                                    )
+                                                }
+                                            },
                                             label = { Text(target.name, maxLines = 1, softWrap = false) },
                                             modifier = Modifier.testTag("autoselect_service_chip_${target.id}")
                                         )
@@ -483,7 +551,17 @@ internal fun AutoSelectSettingsSubScreen(
                                         ServiceReachabilityChecker.buildCustomTarget(targetServiceUrl) != null
                                     )
                                 FilledTonalButton(
-                                    onClick = { onAutoPickForService(targetServiceId, targetServiceUrl) },
+                                    onClick = {
+                                        onSaveAutoSelectSettings { cur ->
+                                            cur.copy(
+                                                urlTestEndpoint = draftSettings.urlTestEndpoint,
+                                                urlTestIntervalSec = draftSettings.urlTestIntervalSec,
+                                                urlTestToleranceMs = draftSettings.urlTestToleranceMs,
+                                                autoSelectConfig = draftSettings.autoSelectConfig
+                                            )
+                                        }
+                                        onAutoPickForService(targetServiceId, targetServiceUrl)
+                                    },
                                     enabled = canPickNow,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -533,7 +611,12 @@ internal fun AutoSelectSettingsSubScreen(
                             endpointPresets.forEach { (label, url) ->
                                 FilterChip(
                                     selected = endpoint.trim().equals(url, ignoreCase = true),
-                                    onClick = { endpoint = url },
+                                    onClick = {
+                                        endpoint = url
+                                        onSaveAutoSelectSettings { cur ->
+                                            cur.copy(urlTestEndpoint = url)
+                                        }
+                                    },
                                     label = { Text(label, maxLines = 1, softWrap = false) }
                                 )
                             }
@@ -563,7 +646,12 @@ internal fun AutoSelectSettingsSubScreen(
                             title = strings.autoPingTitle,
                             description = strings.autoPingDesc,
                             checked = autoPingEnabled,
-                            onCheckedChange = { autoPingEnabled = it },
+                            onCheckedChange = { enabled ->
+                                autoPingEnabled = enabled
+                                val cleanMinutes = (autoPingMinStr.toIntOrNull() ?: LocalAppPrefs.DEFAULT_PING_AUTO_REFRESH_MIN)
+                                    .coerceIn(LocalAppPrefs.MIN_PING_AUTO_REFRESH_MIN, LocalAppPrefs.MAX_PING_AUTO_REFRESH_MIN)
+                                onSavePingAutoRefresh(enabled, cleanMinutes)
+                            },
                             modifier = Modifier.testTag("autoselect_autoping_switch")
                         )
                         androidx.compose.animation.AnimatedVisibility(visible = autoPingEnabled) {
@@ -586,7 +674,10 @@ internal fun AutoSelectSettingsSubScreen(
                                     listOf(1, 3, 5, 10, 15, 30).forEach { mins ->
                                         FilterChip(
                                             selected = (autoPingMinStr.toIntOrNull() ?: LocalAppPrefs.DEFAULT_PING_AUTO_REFRESH_MIN) == mins,
-                                            onClick = { autoPingMinStr = mins.toString() },
+                                            onClick = {
+                                                autoPingMinStr = mins.toString()
+                                                onSavePingAutoRefresh(autoPingEnabled, mins)
+                                            },
                                             label = {
                                                 Text(
                                                     text = "$mins ${strings.autoPingMinSuffix}",
@@ -631,7 +722,12 @@ internal fun AutoSelectSettingsSubScreen(
                             listOf(25, 50, 100, 200, 300).forEach { ms ->
                                 FilterChip(
                                     selected = urlTestTolStr == ms.toString(),
-                                    onClick = { urlTestTolStr = ms.toString() },
+                                    onClick = {
+                                        urlTestTolStr = ms.toString()
+                                        onSaveAutoSelectSettings { cur ->
+                                            cur.copy(urlTestToleranceMs = ms)
+                                        }
+                                    },
                                     label = { Text("$ms ms", maxLines = 1, softWrap = false) }
                                 )
                             }
@@ -665,7 +761,17 @@ internal fun AutoSelectSettingsSubScreen(
                             listOf(150, 300, 500, 1000).forEach { ms ->
                                 FilterChip(
                                     selected = fallbackTolStr == ms.toString(),
-                                    onClick = { fallbackTolStr = ms.toString() },
+                                    onClick = {
+                                        fallbackTolStr = ms.toString()
+                                        onSaveAutoSelectSettings { cur ->
+                                            cur.copy(
+                                                autoSelectConfig = cur.autoSelectConfig.copy(
+                                                    strategy = strategy.key,
+                                                    fallbackToleranceMs = ms
+                                                )
+                                            )
+                                        }
+                                    },
                                     label = { Text("$ms ms", maxLines = 1, softWrap = false) }
                                 )
                             }
@@ -693,7 +799,17 @@ internal fun AutoSelectSettingsSubScreen(
                             listOf(0, 150, 300, 500, 1000).forEach { cap ->
                                 FilterChip(
                                     selected = (maxPingStr.toIntOrNull() ?: 0) == cap,
-                                    onClick = { maxPingStr = cap.toString() },
+                                    onClick = {
+                                        maxPingStr = cap.toString()
+                                        onSaveAutoSelectSettings { cur ->
+                                            cur.copy(
+                                                autoSelectConfig = cur.autoSelectConfig.copy(
+                                                    strategy = strategy.key,
+                                                    maxPingMs = cap
+                                                )
+                                            )
+                                        }
+                                    },
                                     label = {
                                         Text(
                                             text = if (cap == 0) strings.autoSelectNoLimit else "≤ $cap ms",
@@ -716,7 +832,17 @@ internal fun AutoSelectSettingsSubScreen(
                             title = strings.autoSelectProbeOnConnectTitle,
                             description = strings.autoSelectProbeOnConnectDesc,
                             checked = autoProbeOnConnect,
-                            onCheckedChange = { autoProbeOnConnect = it },
+                            onCheckedChange = { checked ->
+                                autoProbeOnConnect = checked
+                                onSaveAutoSelectSettings { cur ->
+                                    cur.copy(
+                                        autoSelectConfig = cur.autoSelectConfig.copy(
+                                            strategy = strategy.key,
+                                            autoProbeOnConnect = checked
+                                        )
+                                    )
+                                }
+                            },
                             modifier = Modifier.testTag("autoselect_probe_on_connect_switch")
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -725,7 +851,17 @@ internal fun AutoSelectSettingsSubScreen(
                             title = strings.autoSelectPreferFavTitle,
                             description = strings.autoSelectPreferFavDesc,
                             checked = preferFavorites,
-                            onCheckedChange = { preferFavorites = it },
+                            onCheckedChange = { checked ->
+                                preferFavorites = checked
+                                onSaveAutoSelectSettings { cur ->
+                                    cur.copy(
+                                        autoSelectConfig = cur.autoSelectConfig.copy(
+                                            strategy = strategy.key,
+                                            preferFavorites = checked
+                                        )
+                                    )
+                                }
+                            },
                             modifier = Modifier.testTag("autoselect_prefer_favorites_switch")
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -734,7 +870,17 @@ internal fun AutoSelectSettingsSubScreen(
                             title = strings.autoSelectFallbackSortTitle,
                             description = strings.autoSelectFallbackSortDesc,
                             checked = fallbackSortByPing,
-                            onCheckedChange = { fallbackSortByPing = it },
+                            onCheckedChange = { checked ->
+                                fallbackSortByPing = checked
+                                onSaveAutoSelectSettings { cur ->
+                                    cur.copy(
+                                        autoSelectConfig = cur.autoSelectConfig.copy(
+                                            strategy = strategy.key,
+                                            fallbackSortByPing = checked
+                                        )
+                                    )
+                                }
+                            },
                             modifier = Modifier.testTag("autoselect_fallback_sort_switch")
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -743,7 +889,17 @@ internal fun AutoSelectSettingsSubScreen(
                             title = strings.autoSelectInterruptTitle,
                             description = strings.autoSelectInterruptDesc,
                             checked = interruptConnections,
-                            onCheckedChange = { interruptConnections = it },
+                            onCheckedChange = { checked ->
+                                interruptConnections = checked
+                                onSaveAutoSelectSettings { cur ->
+                                    cur.copy(
+                                        autoSelectConfig = cur.autoSelectConfig.copy(
+                                            strategy = strategy.key,
+                                            interruptConnectionsOnSwitch = checked
+                                        )
+                                    )
+                                }
+                            },
                             modifier = Modifier.testTag("autoselect_interrupt_switch")
                         )
 
@@ -767,7 +923,16 @@ internal fun AutoSelectSettingsSubScreen(
                                 FilterChip(
                                     selected = preferredRegions.trim().equals(preset, ignoreCase = true),
                                     onClick = {
-                                        preferredRegions = if (preferredRegions.trim().equals(preset, ignoreCase = true)) "" else preset
+                                        val nextRegions = if (preferredRegions.trim().equals(preset, ignoreCase = true)) "" else preset
+                                        preferredRegions = nextRegions
+                                        onSaveAutoSelectSettings { cur ->
+                                            cur.copy(
+                                                autoSelectConfig = cur.autoSelectConfig.copy(
+                                                    strategy = strategy.key,
+                                                    preferredRegions = nextRegions
+                                                )
+                                            )
+                                        }
                                     },
                                     label = { Text(preset, maxLines = 1, softWrap = false) }
                                 )
@@ -791,7 +956,16 @@ internal fun AutoSelectSettingsSubScreen(
                                 excludeKeywords.contains("expire", ignoreCase = true),
                             onClick = {
                                 val defaultNoise = "info, expire, трафик, остаток"
-                                excludeKeywords = if (excludeKeywords.isBlank()) defaultNoise else ""
+                                val nextExclude = if (excludeKeywords.isBlank()) defaultNoise else ""
+                                excludeKeywords = nextExclude
+                                onSaveAutoSelectSettings { cur ->
+                                    cur.copy(
+                                        autoSelectConfig = cur.autoSelectConfig.copy(
+                                            strategy = strategy.key,
+                                            excludeNameKeywords = nextExclude
+                                        )
+                                    )
+                                }
                             },
                             label = { Text(strings.autoSelectExcludeInfoPreset, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         )
@@ -845,6 +1019,16 @@ internal fun AutoSelectSettingsSubScreen(
                                 targetServiceUrl = ""
                                 autoPingEnabled = true
                                 autoPingMinStr = LocalAppPrefs.DEFAULT_PING_AUTO_REFRESH_MIN.toString()
+                                onSaveAutoSelectSettings { cur ->
+                                    cur.copy(
+                                        urlTestEndpoint = "https://www.gstatic.com/generate_204",
+                                        urlTestIntervalSec = 300,
+                                        urlTestToleranceMs = 50,
+                                        autoSelectConfig = AutoSelectConfig()
+                                    )
+                                }
+                                onSavePingAutoRefresh(true, LocalAppPrefs.DEFAULT_PING_AUTO_REFRESH_MIN)
+                                onNotify(strings.autoSelectRulesApplied)
                             },
                             modifier = Modifier
                                 .fillMaxWidth()

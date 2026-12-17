@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Color
 
 enum class AppThemePalette(val key: String) {
     JADE("jade"),
+    LIQUID_GLASS("liquid_glass"),
     AMOLED("amoled"),
     COBALT("cobalt"),
     AMBER("amber"),
@@ -410,6 +411,70 @@ private val SakuraDarkColorScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF3E2D36)
 )
 
+private val LiquidGlassLightColorScheme = lightColorScheme(
+    primary = Color(0xFF006AE6),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xCCD5E8FF),
+    onPrimaryContainer = Color(0xFF001C3E),
+    secondary = Color(0xFF007EA7),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xCCF3FAFF),
+    onSecondaryContainer = Color(0xFF002D40),
+    tertiary = Color(0xFF5D4BDB),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xCCE5E0FF),
+    onTertiaryContainer = Color(0xFF1A0E6E),
+    error = md_theme_light_error,
+    onError = md_theme_light_onError,
+    errorContainer = Color(0xE0FFDAD6),
+    onErrorContainer = md_theme_light_onErrorContainer,
+    background = Color(0xFFE7F2FF),
+    onBackground = Color(0xFF0C1A2E),
+    surface = Color(0xFFE7F2FF),
+    onSurface = Color(0xFF0C1A2E),
+    surfaceVariant = Color(0xB8DCEBFC),
+    onSurfaceVariant = Color(0xFF33445B),
+    outline = Color(0xFF5D7696),
+    outlineVariant = Color(0xCCFFFFFF),
+    surfaceContainerLowest = Color(0xBDFFFFFF),
+    surfaceContainerLow = Color(0x9EF5FAFF),
+    surfaceContainer = Color(0xB0EBF4FF),
+    surfaceContainerHigh = Color(0xC7E2EEFF),
+    surfaceContainerHighest = Color(0xD9D4E6FF)
+)
+
+private val LiquidGlassDarkColorScheme = darkColorScheme(
+    primary = Color(0xFF66DBFF),
+    onPrimary = Color(0xFF003042),
+    primaryContainer = Color(0xB80E4D73),
+    onPrimaryContainer = Color(0xFFD6F5FF),
+    secondary = Color(0xFF5CEAD2),
+    onSecondary = Color(0xFF00382F),
+    secondaryContainer = Color(0x9E0E4452),
+    onSecondaryContainer = Color(0xFFC5FAF0),
+    tertiary = Color(0xFFB3AAFF),
+    onTertiary = Color(0xFF21146B),
+    tertiaryContainer = Color(0xA6362B87),
+    onTertiaryContainer = Color(0xFFE8E4FF),
+    error = md_theme_dark_error,
+    onError = md_theme_dark_onError,
+    errorContainer = Color(0xCC93000A),
+    onErrorContainer = md_theme_dark_onErrorContainer,
+    background = Color(0xFF050B16),
+    onBackground = Color(0xFFEDF5FF),
+    surface = Color(0xFF050B16),
+    onSurface = Color(0xFFEDF5FF),
+    surfaceVariant = Color(0x99162847),
+    onSurfaceVariant = Color(0xFFB7CDE5),
+    outline = Color(0xFF6D8EB3),
+    outlineVariant = Color(0x529CE0FF),
+    surfaceContainerLowest = Color(0x880B1830),
+    surfaceContainerLow = Color(0x7310203C),
+    surfaceContainer = Color(0x8F162A4C),
+    surfaceContainerHigh = Color(0xAB1E355E),
+    surfaceContainerHighest = Color(0xC4284273)
+)
+
 private val DefaultLightSemantic = SemanticColors(PingFastLight, PingMediumLight, PingSlowLight, false)
 private val DefaultDarkSemantic = SemanticColors(PingFastDark, PingMediumDark, PingSlowDark, true)
 
@@ -419,6 +484,24 @@ fun AppThemePalette.spec(): ThemePaletteSpec = when (this) {
         darkScheme = JadeDarkColorScheme,
         lightSemantic = DefaultLightSemantic,
         darkSemantic = DefaultDarkSemantic
+    )
+    AppThemePalette.LIQUID_GLASS -> ThemePaletteSpec(
+        lightScheme = LiquidGlassLightColorScheme,
+        darkScheme = LiquidGlassDarkColorScheme,
+        lightSemantic = SemanticColors(
+            pingFast = Color(0xFF059669),
+            pingMedium = Color(0xFFD97706),
+            pingSlow = Color(0xFFDC2626),
+            isDark = false,
+            isLiquidGlass = true
+        ),
+        darkSemantic = SemanticColors(
+            pingFast = Color(0xFF34D399),
+            pingMedium = Color(0xFFFBBF24),
+            pingSlow = Color(0xFFFB7185),
+            isDark = true,
+            isLiquidGlass = true
+        )
     )
     AppThemePalette.AMOLED -> ThemePaletteSpec(
         lightScheme = AmoledLightColorScheme,

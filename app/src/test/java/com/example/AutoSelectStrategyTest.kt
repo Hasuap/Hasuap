@@ -291,4 +291,45 @@ class AutoSelectStrategyTest {
         assertFalse(balanced.routingFlags.blockAds)
         assertFalse(balanced.routingFlags.bypassRegion)
     }
+
+    @Test
+    fun autoSelectStrategy_isPreservedAcrossPresetsModesAndMapRoundTrips() {
+        AutoSelectStrategy.entries.forEach { targetStrategy ->
+            var current = TunnelSettings(
+                selectionMode = SelectionMode.URLTEST.key,
+                autoSelectConfig = AutoSelectConfig(
+                    strategy = targetStrategy.key,
+                    preferFavorites = true,
+                    fallbackSortByPing = true,
+                    fallbackToleranceMs = 450,
+                    maxPingMs = 300,
+                    autoProbeOnConnect = false,
+                    interruptConnectionsOnSwitch = true,
+                    preferredRegions = "NL, FI",
+                    excludeNameKeywords = "info, expire",
+                    targetServiceId = "youtube"
+                )
+            )
+
+            // Applying presets must never reset autoSelectConfig.strategy
+            IncyPreset.entries.forEach { preset ->
+                current = current.applyPreset(preset)
+                assertEquals(targetStrategy, current.autoSelectConfig.strategyEnum)
+                assertEquals("youtube", current.autoSelectConfig.targetServiceId)
+            }
+
+            // Switching selectionMode must preserve autoSelectConfig.strategy
+            SelectionMode.entries.forEach { mode ->
+                current = current.copy(selectionMode = mode.key)
+                assertEquals(targetStrategy, current.autoSelectConfig.strategyEnum)
+            }
+
+            // Map serialization round-trip preserves strategy and nested config
+            val createMap = current.toCreateMap()
+            val restoredAuto = AutoSelectConfig.fromMap(createMap["autoSelectConfig"] as? Map<*, *>)
+            assertEquals(targetStrategy.key, restoredAuto.strategy)
+            assertEquals(targetStrategy, restoredAuto.strategyEnum)
+            assertEquals("youtube", restoredAuto.targetServiceId)
+        }
+    }
 }

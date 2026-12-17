@@ -187,6 +187,7 @@ fun PingBadge(
             enabled = !isTesting,
             modifier = modifier,
             color = bg,
+            contentColor = fg,
             shape = RoundedCornerShape(10.dp),
             content = content
         )
@@ -194,6 +195,7 @@ fun PingBadge(
         Surface(
             modifier = modifier,
             color = bg,
+            contentColor = fg,
             shape = RoundedCornerShape(10.dp),
             content = content
         )

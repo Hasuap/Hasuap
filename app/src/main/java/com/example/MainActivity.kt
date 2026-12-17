@@ -18,7 +18,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.ui.Alignment
@@ -46,8 +49,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailDefaults
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -67,6 +72,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -100,6 +108,11 @@ import com.example.ui.SettingsSection
 import com.example.ui.TileEditorSheet
 import com.example.ui.TileEditorTab
 import com.example.ui.theme.HasuapTheme
+import com.example.ui.theme.LiquidGlassBackdrop
+import com.example.ui.theme.LocalSemanticColors
+import com.example.ui.theme.NewYearBackdropAura
+import com.example.ui.theme.NewYearOverlayLayer
+import com.example.ui.theme.liquidGlassChromeColor
 import com.example.viewmodel.HasuapViewModel
 import com.example.vpn.HasuapQuickSettingsTileService
 import com.example.vpn.HasuapVpnService
@@ -195,7 +208,8 @@ class MainActivity : ComponentActivity() {
                 HasuapTheme(
                     themeMode = localPrefs.themeMode,
                     themePalette = localPrefs.themePalette,
-                    dynamicColor = localPrefs.dynamicColor
+                    dynamicColor = localPrefs.dynamicColor,
+                    newYearTheme = localPrefs.newYearTheme
                 ) {
                     CompositionLocalProvider(LocalStrings provides stringsFor(localPrefs.language)) {
                         HasuapRoot(
@@ -585,15 +599,56 @@ private fun HasuapApp(
         )
     }
 
+    val semantic = LocalSemanticColors.current
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        if (semantic.isLiquidGlass) {
+            LiquidGlassBackdrop(
+                isDark = semantic.isDark,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (semantic.isNewYear) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+            )
+        }
+        if (semantic.isNewYear) {
+            NewYearBackdropAura(
+                isDark = semantic.isDark,
+                primaryColor = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         val useRail = maxWidth >= 600.dp
 
         Scaffold(
+            containerColor = if (semantic.isLiquidGlass || semantic.isNewYear) {
+                Color.Transparent
+            } else {
+                MaterialTheme.colorScheme.background
+            },
+            contentColor = MaterialTheme.colorScheme.onBackground,
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 if (!useRail) {
-                    NavigationBar {
+                    NavigationBar(
+                        containerColor = liquidGlassChromeColor(NavigationBarDefaults.containerColor),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.then(
+                            if (semantic.isLiquidGlass) {
+                                Modifier.drawBehind {
+                                    drawLine(
+                                        color = Color.White.copy(alpha = if (semantic.isDark) 0.18f else 0.78f),
+                                        start = Offset(0f, 0f),
+                                        end = Offset(size.width, 0f),
+                                        strokeWidth = 1.dp.toPx()
+                                    )
+                                }
+                            } else Modifier
+                        )
+                    ) {
                         navTabs.forEachIndexed { idx, tab ->
                             NavigationBarItem(
                                 selected = selectedTab == idx,
@@ -618,7 +673,10 @@ private fun HasuapApp(
                     .padding(innerPadding)
             ) {
                 if (useRail) {
-                    NavigationRail {
+                    NavigationRail(
+                        containerColor = liquidGlassChromeColor(NavigationRailDefaults.ContainerColor),
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ) {
                         navTabs.forEachIndexed { idx, tab ->
                             NavigationRailItem(
                                 selected = selectedTab == idx,
@@ -805,6 +863,7 @@ private fun HasuapApp(
                         onThemeModeChange = vm::setThemeMode,
                         onThemePaletteChange = vm::setThemePalette,
                         onDynamicColorChange = vm::setDynamicColor,
+                        onNewYearThemeChange = vm::setNewYearTheme,
                         onOpenTileEditor = { tab -> tileEditorTab = tab },
                         onExportSingBoxJson = {
                             launchSafely { exportJsonLauncher.launch("hasuap-singbox-$dateStamp.json") }
@@ -849,6 +908,12 @@ private fun HasuapApp(
                     )
                 }
             }
+        }
+        if (semantic.isNewYear) {
+            NewYearOverlayLayer(
+                isDark = semantic.isDark,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 

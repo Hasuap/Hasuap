@@ -585,6 +585,7 @@ fun TileEditorSheet(
                             if (selTile != null) {
                                 Surface(
                                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -696,6 +697,7 @@ fun TileEditorSheet(
                                 } else {
                                     MaterialTheme.colorScheme.surfaceContainerLowest
                                 },
+                                contentColor = MaterialTheme.colorScheme.onSurface,
                                 border = BorderStroke(
                                     width = 1.2.dp,
                                     color = if (isHoveringAdd) {

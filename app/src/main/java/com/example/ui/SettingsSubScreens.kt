@@ -5,6 +5,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.outlined.AcUnit
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudUpload
@@ -93,6 +95,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.data.LocalAppPrefs
@@ -100,6 +103,11 @@ import com.example.data.StealthKeepAliveConfig
 import com.example.i18n.AppLanguage
 import com.example.model.CoreEngineStatus
 import com.example.ui.theme.AppThemePalette
+import com.example.ui.theme.NewYearFrost
+import com.example.ui.theme.NewYearGold
+import com.example.ui.theme.NewYearMiniPreview
+import com.example.ui.theme.liquidGlassBorder
+import com.example.ui.theme.liquidGlassTopBarColors
 import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.spec
 import com.example.vpn.HasuapVpnService
@@ -185,6 +193,7 @@ internal fun HwidSettingsSubScreen(
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(strings.hwidTitle) },
+            colors = liquidGlassTopBarColors(),
             navigationIcon = {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("hwid_back_button")) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.close)
@@ -531,6 +540,7 @@ internal fun CoreNetworkSubScreen(
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(strings.coreNetworkTitle) },
+            colors = liquidGlassTopBarColors(),
             navigationIcon = {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("core_back_button")) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.close)
@@ -740,6 +750,7 @@ internal fun CoreNetworkSubScreen(
                         enabled = onOpenAutoSelect != null,
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("core_autoselect_hint_card")
@@ -824,6 +835,7 @@ internal fun CoreNetworkSubScreen(
                         Surface(
                             onClick = onOpenJsonInspector,
                             color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -865,6 +877,7 @@ internal fun CoreNetworkSubScreen(
                         Surface(
                             onClick = onOpenLogs,
                             color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -920,6 +933,7 @@ internal fun AppearanceSubScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     onThemePaletteChange: (AppThemePalette) -> Unit = {},
     onDynamicColorChange: (Boolean) -> Unit,
+    onNewYearThemeChange: (Boolean) -> Unit = {},
     onUpdateStealth: ((StealthKeepAliveConfig) -> StealthKeepAliveConfig) -> Unit,
     onSetRootVpnIconHidden: (Boolean) -> Unit,
     onOpenTileEditor: (TileEditorTab) -> Unit,
@@ -979,6 +993,7 @@ internal fun AppearanceSubScreen(
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(strings.settingsGroupAppearance) },
+            colors = liquidGlassTopBarColors(),
             navigationIcon = {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("appearance_back_button")) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.close)
@@ -1072,6 +1087,7 @@ internal fun AppearanceSubScreen(
                                 val selected = !dynamicActive && localPrefs.themePalette == palette
                                 val paletteName = when (palette) {
                                     AppThemePalette.JADE -> strings.themePaletteJade
+                                    AppThemePalette.LIQUID_GLASS -> strings.themePaletteLiquidGlass
                                     AppThemePalette.AMOLED -> strings.themePaletteAmoled
                                     AppThemePalette.COBALT -> strings.themePaletteCobalt
                                     AppThemePalette.AMBER -> strings.themePaletteAmber
@@ -1091,7 +1107,9 @@ internal fun AppearanceSubScreen(
                                     surfaceColor = previewScheme.surfaceContainerHigh,
                                     primaryColor = previewScheme.primary,
                                     secondaryColor = previewScheme.secondaryContainer,
+                                    tertiaryColor = previewScheme.tertiary,
                                     onSurfaceColor = previewScheme.onSurface,
+                                    isGlass = palette == AppThemePalette.LIQUID_GLASS,
                                     onClick = { onThemePaletteChange(palette) },
                                     modifier = Modifier.testTag("appearance_palette_${palette.key}")
                                 )
@@ -1114,6 +1132,107 @@ internal fun AppearanceSubScreen(
                                 onCheckedChange = onDynamicColorChange,
                                 testTag = "appearance_dynamic_color_switch"
                             )
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+                        Surface(
+                            onClick = { onNewYearThemeChange(!localPrefs.newYearTheme) },
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (localPrefs.newYearTheme) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.42f)
+                            },
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = BorderStroke(
+                                width = if (localPrefs.newYearTheme) 1.5.dp else 1.dp,
+                                brush = if (localPrefs.newYearTheme) {
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            NewYearGold.copy(alpha = 0.85f),
+                                            NewYearFrost.copy(alpha = 0.72f)
+                                        )
+                                    )
+                                } else {
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                        )
+                                    )
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 68.dp)
+                                .testTag("appearance_new_year_card")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 62.dp, height = 46.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    MaterialTheme.colorScheme.background
+                                                )
+                                            )
+                                        )
+                                        .border(
+                                            width = 0.9.dp,
+                                            color = if (localPrefs.newYearTheme) {
+                                                NewYearGold.copy(alpha = 0.65f)
+                                            } else {
+                                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                            },
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                ) {
+                                    NewYearMiniPreview(
+                                        isDark = effectiveDark || localPrefs.themePalette == AppThemePalette.AMOLED,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.AcUnit,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = strings.newYearThemeTitle,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = strings.newYearThemeDesc,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = localPrefs.newYearTheme,
+                                    onCheckedChange = onNewYearThemeChange,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("appearance_new_year_switch")
+                                )
+                            }
                         }
                     }
                 }
@@ -1340,7 +1459,9 @@ private fun ThemePalettePreviewCard(
     surfaceColor: Color,
     primaryColor: Color,
     secondaryColor: Color,
+    tertiaryColor: Color,
     onSurfaceColor: Color,
+    isGlass: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1369,12 +1490,36 @@ private fun ThemePalettePreviewCard(
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             // Mini app UI preview box
+            val previewBgModifier = if (isGlass) {
+                Modifier
+                    .background(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                bgColor,
+                                primaryColor.copy(alpha = 0.34f),
+                                tertiaryColor.copy(alpha = 0.34f)
+                            )
+                        )
+                    )
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.85f),
+                                primaryColor.copy(alpha = 0.35f)
+                            )
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+            } else {
+                Modifier.background(bgColor)
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(bgColor)
+                    .then(previewBgModifier)
                     .padding(7.dp)
             ) {
                 Column(
@@ -1406,6 +1551,15 @@ private fun ThemePalettePreviewCard(
                             .height(22.dp)
                             .clip(RoundedCornerShape(7.dp))
                             .background(surfaceColor)
+                            .then(
+                                if (isGlass) {
+                                    Modifier.border(
+                                        width = 0.75.dp,
+                                        color = Color.White.copy(alpha = 0.58f),
+                                        shape = RoundedCornerShape(7.dp)
+                                    )
+                                } else Modifier
+                            )
                             .padding(horizontal = 5.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -1477,6 +1631,7 @@ internal fun BackupSubScreen(
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(strings.exportTitle) },
+            colors = liquidGlassTopBarColors(),
             navigationIcon = {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.close)
@@ -1620,6 +1775,7 @@ internal fun AccountSubScreen(
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(strings.settingsGroupAccount) },
+            colors = liquidGlassTopBarColors(),
             navigationIcon = {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.close)
@@ -1844,8 +2000,10 @@ internal fun AccountSubScreen(
                         item {
                             Card(
                                 shape = RoundedCornerShape(22.dp),
+                                border = liquidGlassBorder(),
                                 colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             ) {
                                 Column(
@@ -1961,6 +2119,7 @@ internal fun LiveLogsSubScreen(
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(strings.liveLogsTitle) },
+            colors = liquidGlassTopBarColors(),
             navigationIcon = {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.close)
@@ -2083,6 +2242,7 @@ internal fun JsonInspectorSubScreen(
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(strings.jsonInspectorTitle) },
+            colors = liquidGlassTopBarColors(),
             navigationIcon = {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.close)
@@ -2168,7 +2328,11 @@ internal fun SubScreenBlockCard(
 ) {
     Card(
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+        border = liquidGlassBorder(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )
     ) {
         Column(
             modifier = Modifier
@@ -2178,7 +2342,8 @@ internal fun SubScreenBlockCard(
             if (!title.isNullOrBlank()) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
             if (!subtitle.isNullOrBlank()) {

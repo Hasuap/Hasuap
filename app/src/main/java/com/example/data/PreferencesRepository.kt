@@ -197,6 +197,7 @@ data class LocalAppPrefs(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val themePalette: AppThemePalette = AppThemePalette.JADE,
     val dynamicColor: Boolean = true,
+    val newYearTheme: Boolean = false,
     val selectedProfileId: String? = null,
     val hwid: HwidConfig = HwidConfig(),
     val coreEngine: CoreEnginePreference = CoreEnginePreference.AUTO,
@@ -241,6 +242,7 @@ class PreferencesRepository(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val THEME_PALETTE = stringPreferencesKey("theme_palette")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val NEW_YEAR_THEME = booleanPreferencesKey("new_year_theme")
         val SELECTED_PROFILE_ID = stringPreferencesKey("selected_profile_id")
         val CORE_ENGINE = stringPreferencesKey("core_engine")
         val HWID_ENABLED = booleanPreferencesKey("hwid_enabled")
@@ -307,6 +309,7 @@ class PreferencesRepository(private val context: Context) {
                 themeMode = ThemeMode.fromKey(p[Keys.THEME_MODE]),
                 themePalette = AppThemePalette.fromKey(p[Keys.THEME_PALETTE]),
                 dynamicColor = p[Keys.DYNAMIC_COLOR] ?: true,
+                newYearTheme = p[Keys.NEW_YEAR_THEME] ?: false,
                 selectedProfileId = p[Keys.SELECTED_PROFILE_ID]?.takeIf { it.isNotBlank() },
                 hwid = HwidConfig(
                     enabled = p[Keys.HWID_ENABLED] ?: false,
@@ -358,6 +361,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setDynamicColor(enabled: Boolean) {
         safeEdit { it[Keys.DYNAMIC_COLOR] = enabled }
+    }
+
+    suspend fun setNewYearTheme(enabled: Boolean) {
+        safeEdit { it[Keys.NEW_YEAR_THEME] = enabled }
     }
 
     suspend fun setSelectedProfileId(id: String?) {

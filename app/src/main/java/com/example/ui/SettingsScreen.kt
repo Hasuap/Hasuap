@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.outlined.AcUnit
 import androidx.compose.material.icons.outlined.AltRoute
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Archive
@@ -115,6 +116,7 @@ import com.example.model.TunnelSettings
 import com.example.model.VpnProfile
 import com.example.model.WarpEndpointResult
 import com.example.ui.theme.AppThemePalette
+import com.example.ui.theme.liquidGlassBorder
 import com.example.ui.theme.ThemeMode
 import com.example.vpn.HasuapQuickSettingsTileService
 import com.example.vpn.RootProbeStatus
@@ -181,6 +183,7 @@ fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     onThemePaletteChange: (AppThemePalette) -> Unit = {},
     onDynamicColorChange: (Boolean) -> Unit,
+    onNewYearThemeChange: (Boolean) -> Unit = {},
     onOpenTileEditor: (TileEditorTab) -> Unit = {},
     onExportSingBoxJson: () -> Unit,
     onExportUriPlain: () -> Unit,
@@ -355,6 +358,7 @@ fun SettingsScreen(
                 onThemeModeChange = onThemeModeChange,
                 onThemePaletteChange = onThemePaletteChange,
                 onDynamicColorChange = onDynamicColorChange,
+                onNewYearThemeChange = onNewYearThemeChange,
                 onUpdateStealth = onUpdateStealth,
                 onSetRootVpnIconHidden = onSetRootVpnIconHidden,
                 onOpenTileEditor = onOpenTileEditor,
@@ -697,6 +701,7 @@ private fun MainSettingsHub(
     } else {
         when (localPrefs.themePalette) {
             AppThemePalette.JADE -> strings.themePaletteJade
+            AppThemePalette.LIQUID_GLASS -> strings.themePaletteLiquidGlass
             AppThemePalette.AMOLED -> strings.themePaletteAmoled
             AppThemePalette.COBALT -> strings.themePaletteCobalt
             AppThemePalette.AMBER -> strings.themePaletteAmber
@@ -881,7 +886,7 @@ private fun MainSettingsHub(
                 category = strings.settingsGroupAppearance,
                 section = SettingsSection.APPEARANCE,
                 icon = Icons.Outlined.ColorLens,
-                keywords = listOf("палитра", "цветовая тема", "amoled", "океан", "янтарь", "сакура", "фиолет", "изумруд", "palette", "cobalt", "amber", "violet", "sakura")
+                keywords = listOf("палитра", "цветовая тема", "жидкое стекло", "liquid glass", "стекло", "amoled", "океан", "янтарь", "сакура", "фиолет", "изумруд", "palette", "glass", "cobalt", "amber", "violet", "sakura")
             ),
             SettingsSearchItem(
                 id = "app_lang",
@@ -900,6 +905,15 @@ private fun MainSettingsHub(
                 section = SettingsSection.APPEARANCE,
                 icon = Icons.Outlined.ColorLens,
                 keywords = listOf("динамические цвета", "material you", "цвета", "dynamic color", "monet", "палитра")
+            ),
+            SettingsSearchItem(
+                id = "app_new_year_theme",
+                title = strings.newYearThemeTitle,
+                description = strings.newYearThemeDesc,
+                category = strings.settingsGroupAppearance,
+                section = SettingsSection.APPEARANCE,
+                icon = Icons.Outlined.AcUnit,
+                keywords = listOf("новый год", "новогодняя", "снег", "снежинки", "гирлянда", "зима", "праздник", "new year", "snow", "snowfall", "winter", "garland", "festive")
             ),
             SettingsSearchItem(
                 id = "app_dashboard_tiles",
@@ -1325,7 +1339,8 @@ private fun MainSettingsHub(
                     ) {
                         Text(
                             text = strings.navSettings,
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
                             text = strings.settingsSubtitle,
@@ -1421,6 +1436,7 @@ private fun MainSettingsHub(
                     item {
                         Card(
                             shape = RoundedCornerShape(22.dp),
+                            border = liquidGlassBorder(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                         ) {
                             Column(
@@ -1454,6 +1470,7 @@ private fun MainSettingsHub(
                     item {
                         Card(
                             shape = RoundedCornerShape(22.dp),
+                            border = liquidGlassBorder(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
@@ -1537,6 +1554,7 @@ private fun MainSettingsHub(
                     Surface(
                         onClick = { onOpenSection(SettingsSection.ACCOUNT) },
                         color = Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 64.dp)
@@ -1579,6 +1597,7 @@ private fun MainSettingsHub(
                                     Text(
                                         text = user.displayName?.ifBlank { null } ?: "Google Account",
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1623,7 +1642,8 @@ private fun MainSettingsHub(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = strings.localModeBadge,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         text = strings.localModeSubtitle,
@@ -1781,13 +1801,25 @@ private fun MainSettingsHub(
 
             // 4. Appearance
             item {
+                val appearanceSummary = buildString {
+                    append(localPrefs.language.nativeName)
+                    append(" • ")
+                    append(currentThemeLabel)
+                    append(" (")
+                    append(currentPaletteLabel)
+                    append(")")
+                    if (localPrefs.newYearTheme) {
+                        append(" • ")
+                        append(strings.newYearThemeBadge)
+                    }
+                }
                 SettingsGroupBlock(label = strings.settingsGroupAppearance) {
                     SettingsGroupRow(
                         icon = Icons.Outlined.Palette,
                         iconBg = MaterialTheme.colorScheme.secondaryContainer,
                         iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
                         title = strings.settingsGroupAppearance,
-                        subtitle = "${localPrefs.language.nativeName} • $currentThemeLabel ($currentPaletteLabel)",
+                        subtitle = appearanceSummary,
                         onClick = { onOpenSection(SettingsSection.APPEARANCE) },
                         modifier = Modifier.testTag("settings_appearance_row")
                     )
@@ -1869,8 +1901,10 @@ private fun SettingsGroupBlock(
         )
         Card(
             shape = RoundedCornerShape(22.dp),
+            border = liquidGlassBorder(),
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurface
             )
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
