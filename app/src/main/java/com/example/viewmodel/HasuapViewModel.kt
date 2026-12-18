@@ -26,6 +26,7 @@ import com.example.core.ServiceServerMatcher
 import com.example.core.ServiceTarget
 import com.example.core.SingBoxConfigCompiler
 import com.example.core.SubscriptionFetcher
+import com.example.core.SubscriptionRefreshPlanner
 import com.example.core.UriParser
 import com.example.core.WarpClient
 import com.example.core.XrayConfigCompiler
@@ -67,6 +68,7 @@ import com.example.model.WarpEndpointResult
 import com.example.model.WarpMode
 import com.example.vpn.ConnectionDropEvaluator
 import com.example.vpn.HasuapVpnService
+import com.example.vpn.NodeFailoverTracker
 import com.example.vpn.RootProbeStatus
 import com.example.vpn.RootSystemHelper
 import com.example.vpn.SingBoxCoreBridge
@@ -211,7 +213,10 @@ class HasuapViewModel(
     private var tunnelLaunchJob: Job? = null
     private var applyMatchedJob: Job? = null
     private var dropRecoveryJob: Job? = null
+    private var healthySessionJob: Job? = null
     private var lastHandledDropEventId: Long = 0L
+    private val nodeFailoverTracker = NodeFailoverTracker()
+    private val subAutoRetryAfterMs = ConcurrentHashMap<String, Long>()
     private val settingsMutationMutex = Mutex()
     @Volatile
     private var cachedServiceMatch: CachedServiceMatch? = null
@@ -474,9 +479,17 @@ class HasuapViewModel(
                         if (prevState != ConnectionState.CONNECTED) {
                             // Refresh direct server latency quietly once connected
                             scheduleAutoActivePing()
+                            healthySessionJob?.cancel()
+                            healthySessionJob = safeLaunch {
+                                delay(60_000L)
+                                if (connectionState.value == ConnectionState.CONNECTED) {
+                                    nodeFailoverTracker.recordHealthy(localPrefs.value.selectedProfileId)
+                                }
+                            }
                         }
                     }
                     ConnectionState.CONNECTING, ConnectionState.TESTING -> {
+                        healthySessionJob?.cancel()
                         activePingGeneration.incrementAndGet()
                         activePingJob?.cancel()
                         val cur = _activePingState.value
@@ -487,6 +500,7 @@ class HasuapViewModel(
                     ConnectionState.PAUSED,
                     ConnectionState.DISCONNECTED,
                     ConnectionState.ERROR -> {
+                        healthySessionJob?.cancel()
                         activePingGeneration.incrementAndGet()
                         activePingJob?.cancel()
                         val cur = _activePingState.value
@@ -551,8 +565,69 @@ class HasuapViewModel(
                 }
             }
         }
+        // Automatic background subscription refresh based on each subscription's autoUpdateHours
+        safeLaunch {
+            subscriptions
+                .map { list ->
+                    list.map { "${it.id}|${it.paused}|${it.autoUpdateHours}|${it.url}" }
+                }
+                .distinctUntilChanged()
+                .collectLatest {
+                    val hasScheduled = subscriptions.value.any { !it.paused && it.autoUpdateHours > 0 && it.url.isNotBlank() }
+                    if (!hasScheduled) return@collectLatest
+                    while (isActive) {
+                        val currentSubs = subscriptions.value
+                        val nowMs = System.currentTimeMillis()
+                        val nowSec = nowMs / 1000L
+                        val due = SubscriptionRefreshPlanner.findDueSubscriptions(currentSubs, nowSec)
+                            .filter { sub -> (subAutoRetryAfterMs[sub.id] ?: 0L) <= nowMs }
+                        if (due.isNotEmpty()) {
+                            refreshDueSubscriptionsQuietly(due)
+                            delay(60_000L)
+                        } else {
+                            val waitMs = SubscriptionRefreshPlanner.computeNextDelayMs(currentSubs, nowSec)
+                            delay(waitMs)
+                        }
+                    }
+                }
+        }
         // Quietly check GitHub latest release tag on startup (non-blocking, ignores offline errors)
         checkForUpdates(manual = false)
+    }
+
+    private suspend fun refreshDueSubscriptionsQuietly(due: List<Subscription>) {
+        if (due.isEmpty() || _isRefreshingSubs.value) return
+        val hwidCfg = runCatching { prefsRepo.prefs.first().hwid }.getOrDefault(HwidConfig())
+        for (sub in due) {
+            val nowMs = System.currentTimeMillis()
+            val result = withContext(Dispatchers.IO) {
+                SubscriptionFetcher.fetch(sub.url, sub.id, hwidConfig = hwidCfg)
+            }
+            result.onSuccess { fetched ->
+                subAutoRetryAfterMs.remove(sub.id)
+                runCatching {
+                    repository.replaceProfilesForSubscription(sub.id, fetched.profiles)
+                    repository.updateSubscriptionTelemetry(
+                        sub.copy(
+                            uploadBytes = fetched.uploadBytes,
+                            downloadBytes = fetched.downloadBytes,
+                            totalBytes = fetched.totalBytes,
+                            expireEpochSec = fetched.expireEpochSec,
+                            nodeCount = fetched.profiles.size,
+                            lastUpdatedEpochSec = System.currentTimeMillis() / 1000L
+                        )
+                    )
+                    LiveLogBuffer.i(
+                        "SubScheduler",
+                        "Auto-updated subscription '${sub.name}' (${fetched.profiles.size} nodes)"
+                    )
+                }
+            }.onFailure { err ->
+                // Back off failed auto-refreshes for 15 minutes without overwriting lastUpdatedEpochSec
+                subAutoRetryAfterMs[sub.id] = nowMs + 15 * 60_000L
+                LiveLogBuffer.w("SubScheduler", "Auto-refresh skipped for '${sub.name}': ${err.message}")
+            }
+        }
     }
 
     private fun handleTunnelDropEvent(reason: String) {
@@ -577,6 +652,23 @@ class HasuapViewModel(
             val customTiles = localPrefs.value.customServiceTiles
             val failedId = localPrefs.value.selectedProfileId
             val isPureWarp = cfg.warpConfig.enabled && cfg.warpConfig.modeEnum == WarpMode.DIRECT
+            if (!failedId.isNullOrBlank() && stealth.autoFailoverOnDrop && !isPureWarp) {
+                nodeFailoverTracker.recordStall(failedId)
+                cachedServiceMatch?.let { cache ->
+                    if (failedId in cache.availableIds || cache.bestProfileId == failedId) {
+                        val remainingIds = cache.availableIds - failedId
+                        cachedServiceMatch = if (remainingIds.isEmpty()) {
+                            null
+                        } else {
+                            cache.copy(
+                                availableIds = remainingIds,
+                                bestProfileId = cache.bestProfileId?.takeIf { it != failedId }
+                            )
+                        }
+                        serviceMatchCacheVersion.value = System.currentTimeMillis()
+                    }
+                }
+            }
             val targetService = if (cfg.selectionModeEnum != SelectionMode.MANUAL && !isPureWarp) {
                 cfg.autoSelectConfig.resolveTargetService(customTiles)
             } else {
@@ -589,18 +681,21 @@ class HasuapViewModel(
             }
             val needsFreshServiceProbe = targetService != null && verifiedIds == null && nodeList.isNotEmpty()
             var targetId = failedId
-            if (!needsFreshServiceProbe &&
-                cfg.selectionModeEnum != SelectionMode.MANUAL &&
-                nodeList.size > 1 &&
-                !isPureWarp
-            ) {
+            var failoverChosen = false
+            val canFailover = stealth.autoFailoverOnDrop && nodeList.size > 1 && !isPureWarp
+            if (!needsFreshServiceProbe && canFailover) {
                 val eligiblePool = if (!verifiedIds.isNullOrEmpty()) {
                     nodeList.filter { it.id in verifiedIds }.ifEmpty { nodeList }
                 } else {
                     nodeList
                 }
+                val probeCandidates = if (!failedId.isNullOrBlank()) {
+                    eligiblePool.filterNot { it.id == failedId }.ifEmpty { eligiblePool }
+                } else {
+                    eligiblePool
+                }
                 val measured = withTimeoutOrNull(12_000L) {
-                    LatencyProber.measureAll(eligiblePool)
+                    LatencyProber.measureAll(probeCandidates)
                 }
                 if (!measured.isNullOrEmpty()) {
                     withTimeoutOrNull(4_000L) {
@@ -613,33 +708,35 @@ class HasuapViewModel(
                 } else {
                     nodeList
                 }
-                val alternatives = if (!failedId.isNullOrBlank()) {
-                    updatedPool.filterNot { it.id == failedId }
-                } else {
-                    emptyList()
-                }
-                val bestAlt = LatencyProber.selectBestNode(
-                    profiles = alternatives,
-                    settings = cfg,
-                    currentSelectedId = null
-                )?.takeIf { it.lastPingMs > 0 }
-                val chosen = bestAlt ?: LatencyProber.selectBestNode(
+                val chosen = nodeFailoverTracker.selectFailoverCandidate(
                     profiles = updatedPool,
-                    settings = cfg,
-                    currentSelectedId = failedId
+                    failedId = failedId,
+                    settings = cfg
                 )
                 if (chosen != null) {
                     targetId = chosen.id
+                    failoverChosen = chosen.id != failedId
                     prefsRepo.setSelectedProfileId(chosen.id)
                     if (targetService != null) {
                         cachedServiceMatch = cachedServiceMatch?.copy(bestProfileId = chosen.id)
+                    }
+                    if (failoverChosen) {
+                        val pingLabel = chosen.lastPingMs.takeIf { it > 0 } ?: 1
+                        LiveLogBuffer.i("Failover", "Switched after drop to '${chosen.name}' (${pingLabel} ms)")
+                        emitMessage(
+                            String.format(
+                                currentStrings().msgDropFailoverSwitched,
+                                chosen.name,
+                                pingLabel
+                            )
+                        )
                     }
                 }
             }
             if (connectionState.value == ConnectionState.CONNECTED) {
                 launchTunnelAfterPermission(
                     overrideSettings = cfg,
-                    overrideSelectedId = if (cfg.selectionModeEnum == SelectionMode.MANUAL) targetId else null,
+                    overrideSelectedId = if (cfg.selectionModeEnum == SelectionMode.MANUAL || failoverChosen) targetId else null,
                     skipAutoProbe = !needsFreshServiceProbe,
                     forceServiceProbe = needsFreshServiceProbe
                 )
@@ -1033,18 +1130,29 @@ class HasuapViewModel(
                 }
 
                 val selectedId = overrideSelectedId ?: localPrefs.value.selectedProfileId
-                val selectionPool = if (!verifiedServiceIds.isNullOrEmpty()) {
+                val rawPool = if (!verifiedServiceIds.isNullOrEmpty()) {
                     nodeList.filter { it.id in verifiedServiceIds }.ifEmpty { nodeList }
                 } else {
                     nodeList
                 }
-                val chosen = serviceWinnerId?.let { winId ->
-                    selectionPool.firstOrNull { it.id == winId }
-                } ?: LatencyProber.selectBestNode(
-                    profiles = selectionPool,
-                    settings = cfg,
-                    currentSelectedId = selectedId
-                )
+                val quarantinedIds = if (overrideSelectedId == null && cfg.selectionModeEnum != SelectionMode.MANUAL) {
+                    nodeFailoverTracker.activeQuarantinedIds()
+                } else {
+                    emptySet()
+                }
+                val selectionPool = if (quarantinedIds.isNotEmpty()) {
+                    rawPool.filterNot { it.id in quarantinedIds }.ifEmpty { rawPool }
+                } else {
+                    rawPool
+                }
+                val chosen = serviceWinnerId
+                    ?.takeIf { winId -> overrideSelectedId == null && winId !in quarantinedIds }
+                    ?.let { winId -> selectionPool.firstOrNull { it.id == winId } }
+                    ?: LatencyProber.selectBestNode(
+                        profiles = selectionPool,
+                        settings = cfg,
+                        currentSelectedId = selectedId
+                    )
                 if (chosen != null && overrideSelectedId == null) {
                     prefsRepo.setSelectedProfileId(chosen.id)
                 }
@@ -1178,6 +1286,7 @@ class HasuapViewModel(
     }
 
     fun selectProfile(profile: VpnProfile) {
+        nodeFailoverTracker.recordHealthy(profile.id)
         safeLaunch {
             prefsRepo.setSelectedProfileId(profile.id)
             val profileSubId = profile.subscriptionId?.takeIf { it.isNotBlank() }

@@ -109,6 +109,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.ServerSpeedProber
 import com.example.core.SingBoxConfigCompiler
+import com.example.core.SubscriptionQuotaEvaluator
 import com.example.core.UriParser
 import com.example.i18n.LocalStrings
 import com.example.model.Subscription
@@ -1211,8 +1212,7 @@ private fun SubscriptionCard(
 ) {
     val strings = LocalStrings.current
     var menuExpanded by remember { mutableStateOf(false) }
-    val used = (sub.uploadBytes + sub.downloadBytes).coerceAtLeast(0L)
-    val ratio = if (sub.totalBytes > 0L) (used.toFloat() / sub.totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+    val quotaStatus = remember(sub) { SubscriptionQuotaEvaluator.evaluate(sub) }
 
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -1351,28 +1351,71 @@ private fun SubscriptionCard(
                 }
             }
 
-            if (sub.totalBytes > 0L) {
-                LinearProgressIndicator(
-                    progress = { ratio },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(CircleShape)
-                )
+            if (quotaStatus.shouldShowQuotaSection) {
+                val barColor = when {
+                    quotaStatus.isExhausted || quotaStatus.isExpired -> MaterialTheme.colorScheme.error
+                    quotaStatus.isNearQuota || quotaStatus.isExpiringSoon -> MaterialTheme.colorScheme.tertiary
+                    else -> MaterialTheme.colorScheme.primary
+                }
+                if (quotaStatus.hasTrafficLimit) {
+                    LinearProgressIndicator(
+                        progress = { quotaStatus.usageRatio },
+                        color = barColor,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(7.dp)
+                            .clip(CircleShape)
+                            .testTag("sub_quota_bar_${sub.id}")
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val trafficText = if (quotaStatus.hasTrafficLimit) {
+                        "${strings.trafficUsed}: ${formatBytes(quotaStatus.usedBytes)} / ${formatBytes(quotaStatus.totalBytes)} (${quotaStatus.usagePercent}%)"
+                    } else if (quotaStatus.hasTrafficTelemetry) {
+                        "${strings.trafficUsed}: ${formatBytes(quotaStatus.usedBytes)} • ${strings.unlimited}"
+                    } else {
+                        "${strings.trafficUsed}: ${strings.unlimited}"
+                    }
                     Text(
-                        text = "${strings.trafficUsed}: ${formatBytes(used)} / ${formatBytes(sub.totalBytes)}",
+                        text = trafficText,
                         style = MonoTextStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (quotaStatus.isExhausted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
+                    Spacer(Modifier.width(8.dp))
+                    val expiryText = when {
+                        quotaStatus.isExpired -> "${strings.subExpiredBadge} (${formatEpochDate(quotaStatus.expireEpochSec)})"
+                        quotaStatus.expireEpochSec > 0L -> {
+                            val days = quotaStatus.daysRemaining
+                            val base = "${strings.expiresOn}: ${formatEpochDate(quotaStatus.expireEpochSec)}"
+                            if (days != null) "$base • ${String.format(strings.subDaysLeftShort, days)}" else base
+                        }
+                        else -> strings.unlimited
+                    }
+                    val expiryColor = when {
+                        quotaStatus.isExpired -> MaterialTheme.colorScheme.error
+                        quotaStatus.isExpiringSoon -> MaterialTheme.colorScheme.tertiary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                     Text(
-                        text = if (sub.expireEpochSec > 0) "${strings.expiresOn}: ${formatEpochDate(sub.expireEpochSec)}"
-                        else strings.unlimited,
+                        text = expiryText,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = expiryColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("sub_expiry_text_${sub.id}")
+                    )
+                }
+                if (quotaStatus.hasTrafficLimit && !quotaStatus.isExhausted) {
+                    Text(
+                        text = String.format(strings.subRemainingLabel, formatBytes(quotaStatus.remainingBytes)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (quotaStatus.isNearQuota) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             } else {
@@ -1405,6 +1448,26 @@ private fun SubscriptionCard(
                             text = strings.subSelected,
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    if (quotaStatus.isExhausted) {
+                        ProtocolPill(
+                            text = strings.subQuotaExhaustedBadge,
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    } else if (quotaStatus.isNearQuota) {
+                        ProtocolPill(
+                            text = strings.subQuotaNearlyFullBadge,
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
+                    if (quotaStatus.isExpired) {
+                        ProtocolPill(
+                            text = strings.subExpiredBadge,
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
                         )
                     }
                     if (sub.autoUpdateHours > 0) {

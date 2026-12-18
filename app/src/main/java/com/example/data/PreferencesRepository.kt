@@ -171,6 +171,7 @@ data class StealthKeepAliveConfig(
     // Connection drop auto-detection & recovery
     val autoDetectDrop: Boolean = true,
     val autoReconnectOnDrop: Boolean = true,
+    val autoFailoverOnDrop: Boolean = true,
     val dropCheckIntervalSec: Int = DEFAULT_DROP_CHECK_SEC
 ) {
     val sanitizedPort: Int
@@ -269,6 +270,7 @@ class PreferencesRepository(private val context: Context) {
         val ROOT_OOM_PROTECT = booleanPreferencesKey("root_oom_protect")
         val AUTO_DETECT_DROP = booleanPreferencesKey("auto_detect_drop")
         val AUTO_RECONNECT_ON_DROP = booleanPreferencesKey("auto_reconnect_on_drop")
+        val AUTO_FAILOVER_ON_DROP = booleanPreferencesKey("auto_failover_on_drop")
         val DROP_CHECK_INTERVAL_SEC = intPreferencesKey("drop_check_interval_sec")
 
         // Background ping auto-refresh
@@ -299,6 +301,7 @@ class PreferencesRepository(private val context: Context) {
         rootOomProtect = p[Keys.ROOT_OOM_PROTECT] ?: false,
         autoDetectDrop = p[Keys.AUTO_DETECT_DROP] ?: true,
         autoReconnectOnDrop = p[Keys.AUTO_RECONNECT_ON_DROP] ?: true,
+        autoFailoverOnDrop = p[Keys.AUTO_FAILOVER_ON_DROP] ?: true,
         dropCheckIntervalSec = (p[Keys.DROP_CHECK_INTERVAL_SEC] ?: StealthKeepAliveConfig.DEFAULT_DROP_CHECK_SEC)
             .coerceIn(StealthKeepAliveConfig.MIN_DROP_CHECK_SEC, StealthKeepAliveConfig.MAX_DROP_CHECK_SEC)
     )
@@ -463,6 +466,7 @@ class PreferencesRepository(private val context: Context) {
             p[Keys.ROOT_OOM_PROTECT] = sanitized.rootOomProtect
             p[Keys.AUTO_DETECT_DROP] = sanitized.autoDetectDrop
             p[Keys.AUTO_RECONNECT_ON_DROP] = sanitized.autoReconnectOnDrop
+            p[Keys.AUTO_FAILOVER_ON_DROP] = sanitized.autoFailoverOnDrop
             p[Keys.DROP_CHECK_INTERVAL_SEC] = sanitized.dropCheckIntervalSec
             result = sanitized
         }

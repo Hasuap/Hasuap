@@ -185,4 +185,92 @@ class WatchdogAndAutoPingTest {
         // Now 2nd consecutive low tick triggers
         assertTrue(detector.onSample(0L, 5_000L))
     }
+
+    @Test
+    fun stealthConfig_defaultsAutoFailoverOnDropEnabledAndStringsPresent() {
+        val cfg = StealthKeepAliveConfig()
+        assertTrue(cfg.autoFailoverOnDrop)
+        val ru = com.example.i18n.stringsFor(com.example.i18n.AppLanguage.RU)
+        val en = com.example.i18n.stringsFor(com.example.i18n.AppLanguage.EN)
+        assertTrue(ru.dropAutoFailoverTitle.isNotBlank())
+        assertTrue(en.dropAutoFailoverTitle.isNotBlank())
+        val formattedRu = String.format(ru.msgDropFailoverSwitched, "Frankfurt #2", 42)
+        assertTrue(formattedRu.contains("Frankfurt #2") && formattedRu.contains("42"))
+    }
+
+    @Test
+    fun nodeFailoverTracker_quarantinesStalledNodeSelectsFastestHealthyAndResetsOnHealthy() {
+        val tracker = com.example.vpn.NodeFailoverTracker()
+        val p1 = com.example.model.VpnProfile(
+            id = "n1",
+            name = "Node 1",
+            address = "1.1.1.1",
+            port = 443,
+            protocol = com.example.model.ProtocolType.VLESS.key,
+            lastPingMs = 20
+        )
+        val p2 = com.example.model.VpnProfile(
+            id = "n2",
+            name = "Node 2",
+            address = "2.2.2.2",
+            port = 443,
+            protocol = com.example.model.ProtocolType.VLESS.key,
+            lastPingMs = 65
+        )
+        val p3 = com.example.model.VpnProfile(
+            id = "n3",
+            name = "Node 3",
+            address = "3.3.3.3",
+            port = 443,
+            protocol = com.example.model.ProtocolType.VLESS.key,
+            lastPingMs = 35
+        )
+        val profiles = listOf(p1, p2, p3)
+        val manualSettings = com.example.model.TunnelSettings(
+            selectionMode = com.example.model.SelectionMode.MANUAL.key
+        )
+
+        // n1 stalls at t = 1_000ms -> 2 min quarantine (120_000ms)
+        tracker.recordStall("n1", nowMs = 1_000L)
+        assertTrue(tracker.isQuarantined("n1", nowMs = 60_000L))
+        assertEquals(1, tracker.getRecord("n1")?.strikeCount)
+
+        // Even in MANUAL mode, failover skips stalled n1 and picks fastest healthy alternative n3 (35ms < 65ms)
+        val firstPick = tracker.selectFailoverCandidate(
+            profiles = profiles,
+            failedId = "n1",
+            settings = manualSettings,
+            nowMs = 2_000L
+        )
+        assertEquals("n3", firstPick?.id)
+
+        // Next n3 stalls at t = 10_000ms -> n2 is the only non-quarantined node left
+        tracker.recordStall("n3", nowMs = 10_000L)
+        val secondPick = tracker.selectFailoverCandidate(
+            profiles = profiles,
+            failedId = "n3",
+            settings = manualSettings,
+            nowMs = 11_000L
+        )
+        assertEquals("n2", secondPick?.id)
+
+        // If n1 stalls a second time within reset window, quarantine escalates to 5 min
+        tracker.recordStall("n1", nowMs = 20_000L)
+        assertEquals(2, tracker.getRecord("n1")?.strikeCount)
+        assertEquals(20_000L + 5 * 60_000L, tracker.getRecord("n1")?.quarantineUntilMs)
+
+        // When all alternatives are quarantined while n2 stalls, pick least-recently-quarantined (earliest expiry -> n3)
+        val fallbackPick = tracker.selectFailoverCandidate(
+            profiles = profiles,
+            failedId = "n2",
+            settings = manualSettings,
+            nowMs = 25_000L
+        )
+        assertEquals("n3", fallbackPick?.id)
+
+        // Marking healthy clears stall history completely
+        tracker.recordHealthy("n1")
+        assertFalse(tracker.isQuarantined("n1", nowMs = 30_000L))
+        assertEquals(null, tracker.getRecord("n1"))
+    }
 }

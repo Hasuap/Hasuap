@@ -156,4 +156,117 @@ class SubscriptionAndPauseTest {
         assertEquals(5, actions.size)
         assertTrue(ConnectionState.entries.contains(ConnectionState.PAUSED))
     }
+
+    @Test
+    fun subscriptionFetcher_parsesUserInfoHeadersMillisBodyCommentsAndDisposition() {
+        val header = com.example.core.SubscriptionFetcher.parseUserInfoHeader(
+            "upload=1073741824, download=2147483648; total=1.073741824E10; expire=1893456000000"
+        )
+        assertTrue(header.hasAnyField)
+        assertEquals(1_073_741_824L, header.uploadBytes)
+        assertEquals(2_147_483_648L, header.downloadBytes)
+        assertEquals(10_737_418_240L, header.totalBytes)
+        // Milliseconds normalized to seconds
+        assertEquals(1_893_456_000L, header.expireEpochSec)
+
+        val invalid = com.example.core.SubscriptionFetcher.parseUserInfoHeader("   ")
+        assertFalse(invalid.hasAnyField)
+
+        val encodedTitle = android.util.Base64.encodeToString(
+            "Hasuap VIP".toByteArray(Charsets.UTF_8),
+            android.util.Base64.NO_WRAP
+        )
+        val body = """
+            #profile-title: base64:$encodedTitle
+            #profile-update-interval: 6
+            #subscription-userinfo: upload=500; download=1500; total=10000; expire=1800000000
+            vless://11111111-1111-1111-1111-111111111111@example.com:443#Node
+        """.trimIndent()
+        val bodyMeta = com.example.core.SubscriptionFetcher.parseBodyMetadata(body)
+        assertEquals("Hasuap VIP", bodyMeta.title)
+        assertEquals(6, bodyMeta.updateIntervalHours)
+        assertEquals(2000L, (bodyMeta.userInfo?.uploadBytes ?: 0L) + (bodyMeta.userInfo?.downloadBytes ?: 0L))
+        assertEquals(10_000L, bodyMeta.userInfo?.totalBytes)
+        assertEquals(1_800_000_000L, bodyMeta.userInfo?.expireEpochSec)
+
+        val cdTitle = com.example.core.SubscriptionFetcher.parseContentDispositionTitle(
+            "attachment; filename*=UTF-8''%D0%9F%D0%BE%D0%B4%D0%BF%D0%B8%D1%81%D0%BA%D0%B0%20Pro.txt"
+        )
+        assertEquals("Подписка Pro", cdTitle)
+    }
+
+    @Test
+    fun subscriptionQuotaEvaluator_computesThresholdsUnlimitedAndExpiry() {
+        val nowSec = 1_750_000_000L
+
+        // Near quota (90%) and expiring in 2 days
+        val nearSub = Subscription(
+            id = "s1",
+            name = "Near",
+            url = "https://example.com",
+            uploadBytes = 1_000_000_000L,
+            downloadBytes = 8_000_000_000L,
+            totalBytes = 10_000_000_000L,
+            expireEpochSec = nowSec + (2 * 86_400L) - 100L
+        )
+        val nearStatus = com.example.core.SubscriptionQuotaEvaluator.evaluate(nearSub, nowSec)
+        assertTrue(nearStatus.shouldShowQuotaSection)
+        assertTrue(nearStatus.hasTrafficLimit)
+        assertTrue(nearStatus.isNearQuota)
+        assertFalse(nearStatus.isExhausted)
+        assertTrue(nearStatus.isExpiringSoon)
+        assertFalse(nearStatus.isExpired)
+        assertEquals(90, nearStatus.usagePercent)
+        assertEquals(2, nearStatus.daysRemaining)
+        assertEquals(1_000_000_000L, nearStatus.remainingBytes)
+
+        // Unlimited totalBytes = 0 with used telemetry and expired timestamp
+        val unlimitedExpired = Subscription(
+            id = "s2",
+            name = "Unlim",
+            url = "https://example.com",
+            uploadBytes = 500_000L,
+            downloadBytes = 1_500_000L,
+            totalBytes = 0L,
+            expireEpochSec = (nowSec - 60L) * 1000L // ms format tolerated too
+        )
+        val unlimStatus = com.example.core.SubscriptionQuotaEvaluator.evaluate(unlimitedExpired, nowSec)
+        assertTrue(unlimStatus.shouldShowQuotaSection)
+        assertFalse(unlimStatus.hasTrafficLimit)
+        assertTrue(unlimStatus.hasTrafficTelemetry)
+        assertTrue(unlimStatus.isExpired)
+        assertEquals(0, unlimStatus.daysRemaining)
+    }
+
+    @Test
+    fun subscriptionRefreshPlanner_findsDueAndComputesNextDelay() {
+        val nowSec = 1_750_000_000L
+        val dueFresh = Subscription(
+            id = "due1",
+            name = "Due",
+            url = "https://a.test/sub",
+            autoUpdateHours = 6,
+            lastUpdatedEpochSec = nowSec - (6 * 3600L + 5L)
+        )
+        val pausedDue = dueFresh.copy(id = "paused1", paused = true)
+        val futureSub = Subscription(
+            id = "fut1",
+            name = "Future",
+            url = "https://b.test/sub",
+            autoUpdateHours = 12,
+            lastUpdatedEpochSec = nowSec - (11 * 3600L + 3000L) // 600s left
+        )
+
+        val dueList = com.example.core.SubscriptionRefreshPlanner.findDueSubscriptions(
+            listOf(dueFresh, pausedDue, futureSub),
+            nowEpochSec = nowSec
+        )
+        assertEquals(listOf("due1"), dueList.map { it.id })
+
+        val nextDelay = com.example.core.SubscriptionRefreshPlanner.computeNextDelayMs(
+            listOf(pausedDue, futureSub),
+            nowEpochSec = nowSec
+        )
+        assertEquals(600_000L, nextDelay)
+    }
 }

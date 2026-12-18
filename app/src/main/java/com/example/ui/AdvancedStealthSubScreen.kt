@@ -330,6 +330,19 @@ internal fun AdvancedStealthSubScreen(
                                     testTag = "stealth_auto_reconnect_switch"
                                 )
                                 StealthDivider()
+                                StealthSwitchRow(
+                                    icon = Icons.Rounded.Bolt,
+                                    iconBg = MaterialTheme.colorScheme.tertiaryContainer,
+                                    iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    title = strings.dropAutoFailoverTitle,
+                                    subtitle = strings.dropAutoFailoverDesc,
+                                    checked = stealth.autoFailoverOnDrop,
+                                    onCheckedChange = { enabled ->
+                                        onUpdateStealth { it.copy(autoFailoverOnDrop = enabled) }
+                                    },
+                                    testTag = "stealth_auto_failover_switch"
+                                )
+                                StealthDivider()
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()

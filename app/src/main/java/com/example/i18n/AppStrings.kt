@@ -228,6 +228,11 @@ interface AppStrings {
     val trafficUsed: String
     val expiresOn: String
     val unlimited: String
+    val subRemainingLabel: String
+    val subDaysLeftShort: String
+    val subExpiredBadge: String
+    val subQuotaExhaustedBadge: String
+    val subQuotaNearlyFullBadge: String
     val neverUpdated: String
     val edit: String
     val showQr: String
@@ -754,9 +759,12 @@ interface AppStrings {
     val dropDetectDesc: String
     val dropAutoReconnectTitle: String
     val dropAutoReconnectDesc: String
+    val dropAutoFailoverTitle: String
+    val dropAutoFailoverDesc: String
     val dropCheckIntervalLabel: String
     val msgDropDetected: String
     val msgDropReconnecting: String
+    val msgDropFailoverSwitched: String
     val healthStatusChecking: String
     val healthStatusSuspect: String
     val healthStatusDropped: String
@@ -990,6 +998,11 @@ object RussianStrings : AppStrings {
     override val trafficUsed = "Трафик"
     override val expiresOn = "Истекает"
     override val unlimited = "Без лимита"
+    override val subRemainingLabel = "осталось %s"
+    override val subDaysLeftShort = "%d дн."
+    override val subExpiredBadge = "Истекла"
+    override val subQuotaExhaustedBadge = "Трафик исчерпан"
+    override val subQuotaNearlyFullBadge = "Почти исчерпан"
     override val neverUpdated = "Не обновлялась"
     override val edit = "Изменить"
     override val showQr = "QR-код"
@@ -1498,9 +1511,12 @@ object RussianStrings : AppStrings {
     override val dropDetectDesc = "Проверять прохождение трафика через туннель и сбрасывать зависшие сокеты при потере связи"
     override val dropAutoReconnectTitle = "Автопереподключение при обрыве"
     override val dropAutoReconnectDesc = "Перезапускать туннель или переключать узел при подтверждённом обрыве"
+    override val dropAutoFailoverTitle = "Автопереключение на быстрый узел при сбое"
+    override val dropAutoFailoverDesc = "Временно исключать зависший сервер и автоматически выбирать самый быстрый исправный узел"
     override val dropCheckIntervalLabel = "Интервал проверки связи (сек)"
     override val msgDropDetected = "Обнаружен обрыв VPN-соединения"
     override val msgDropReconnecting = "Обнаружен обрыв связи — переподключение…"
+    override val msgDropFailoverSwitched = "Канал завис — переключение на %1\$s (%2\$d мс)"
     override val healthStatusChecking = "Проверка канала…"
     override val healthStatusSuspect = "Возможен обрыв • сброс сокетов"
     override val healthStatusDropped = "Обрыв соединения"
@@ -1733,6 +1749,11 @@ object EnglishStrings : AppStrings {
     override val trafficUsed = "Traffic"
     override val expiresOn = "Expires"
     override val unlimited = "Unlimited"
+    override val subRemainingLabel = "%s left"
+    override val subDaysLeftShort = "%dd"
+    override val subExpiredBadge = "Expired"
+    override val subQuotaExhaustedBadge = "Quota used"
+    override val subQuotaNearlyFullBadge = "Almost full"
     override val neverUpdated = "Never updated"
     override val edit = "Edit"
     override val showQr = "QR Code"
@@ -2241,9 +2262,12 @@ object EnglishStrings : AppStrings {
     override val dropDetectDesc = "Monitor tunnel reachability & core health and reset stalled sockets on network changes"
     override val dropAutoReconnectTitle = "Auto-reconnect on drop"
     override val dropAutoReconnectDesc = "Automatically restart the tunnel or switch servers after a confirmed drop"
+    override val dropAutoFailoverTitle = "Auto-failover to fastest healthy node"
+    override val dropAutoFailoverDesc = "Temporarily quarantine stalled nodes and switch to the fastest reachable server automatically"
     override val dropCheckIntervalLabel = "Health check interval (sec)"
     override val msgDropDetected = "VPN connection drop detected"
     override val msgDropReconnecting = "Connection dropped — reconnecting…"
+    override val msgDropFailoverSwitched = "Channel stalled — switched to %1\$s (%2\$d ms)"
     override val healthStatusChecking = "Checking tunnel…"
     override val healthStatusSuspect = "Possible drop • resetting sockets"
     override val healthStatusDropped = "Connection dropped"
