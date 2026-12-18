@@ -3,6 +3,7 @@ package com.example
 import com.example.data.LocalAppPrefs
 import com.example.data.StealthKeepAliveConfig
 import com.example.vpn.ConnectionDropEvaluator
+import com.example.vpn.TrafficDropDetector
 import com.example.vpn.WatchdogAction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -143,5 +144,45 @@ class WatchdogAndAutoPingTest {
                 nowMs = 1_000L
             )
         )
+    }
+
+    @Test
+    fun trafficDropDetector_triggersQuicklyOnSharpCollapseAndRespectsCooldown() {
+        val detector = TrafficDropDetector()
+
+        // Active sustained download does not trigger
+        assertFalse(detector.onSample(80_000L, 1_000L))
+        assertFalse(detector.onSample(120_000L, 2_000L))
+        assertFalse(detector.onSample(95_000L, 3_000L))
+
+        // Slowdown that still moves > 4 KB/s does not trigger false positive
+        assertFalse(detector.onSample(8_000L, 4_000L))
+
+        // Sharp drop to near zero for 1 tick prepares, 2nd consecutive low tick triggers probe
+        assertFalse(detector.onSample(400L, 5_000L))
+        assertTrue(detector.onSample(0L, 6_000L))
+
+        // Cooldown prevents immediate re-trigger on resumed micro-traffic + drop within 12s
+        assertFalse(detector.onSample(60_000L, 7_000L))
+        assertFalse(detector.onSample(0L, 8_000L))
+        assertFalse(detector.onSample(0L, 9_000L))
+
+        // After cooldown elapses and new active flow stalls, detector triggers again
+        assertFalse(detector.onSample(70_000L, 19_000L))
+        assertFalse(detector.onSample(75_000L, 20_000L))
+        assertFalse(detector.onSample(200L, 21_000L))
+        assertTrue(detector.onSample(0L, 22_000L))
+    }
+
+    @Test
+    fun trafficDropDetector_resetsStallCountIfTrafficRecoversBeforeSecondTick() {
+        val detector = TrafficDropDetector()
+        assertFalse(detector.onSample(60_000L, 1_000L))
+        assertFalse(detector.onSample(0L, 2_000L))
+        // Resumed above stallThreshold before 2nd tick clears stall counter
+        assertFalse(detector.onSample(18_000L, 3_000L))
+        assertFalse(detector.onSample(0L, 4_000L))
+        // Now 2nd consecutive low tick triggers
+        assertTrue(detector.onSample(0L, 5_000L))
     }
 }

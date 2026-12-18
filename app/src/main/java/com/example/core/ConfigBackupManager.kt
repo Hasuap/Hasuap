@@ -84,6 +84,7 @@ object ConfigBackupManager {
                         put("name", s.name)
                         put("url", s.url)
                         put("autoUpdateHours", s.autoUpdateHours)
+                        put("paused", s.paused)
                     })
                 }
             }.toString(2)
@@ -253,7 +254,8 @@ object ConfigBackupManager {
             Subscription(
                 name = o.optString("name").ifBlank { "Subscription ${i + 1}" },
                 url = url,
-                autoUpdateHours = o.optInt("autoUpdateHours", 12)
+                autoUpdateHours = o.optInt("autoUpdateHours", 12),
+                paused = o.optBoolean("paused", false)
             )
         }
     }.getOrDefault(emptyList())

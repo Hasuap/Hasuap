@@ -35,8 +35,16 @@ sealed interface AppUpdateState {
 object AppUpdateChecker {
     const val GITHUB_REPO_URL = "https://github.com/Hasuap/Hasuap"
     const val GITHUB_RELEASES_PAGE = "https://github.com/Hasuap/Hasuap/releases/latest"
+    const val GITHUB_GUIDE_RU_URL = "$GITHUB_REPO_URL/blob/main/docs/GUIDE_RU.md"
+    const val GITHUB_GUIDE_EN_URL = "$GITHUB_REPO_URL/blob/main/docs/GUIDE_EN.md"
     const val GITHUB_LATEST_RELEASE_API =
         "https://api.github.com/repos/Hasuap/Hasuap/releases/latest"
+
+    fun githubGuideUrl(isRussian: Boolean, anchor: String? = null): String {
+        val base = if (isRussian) GITHUB_GUIDE_RU_URL else GITHUB_GUIDE_EN_URL
+        val clean = anchor?.trim()?.trimStart('#')
+        return if (clean.isNullOrEmpty()) base else "$base#$clean"
+    }
 
     private const val MAX_RESPONSE_BYTES = 512 * 1024
 

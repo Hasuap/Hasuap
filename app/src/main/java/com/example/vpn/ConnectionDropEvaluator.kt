@@ -145,3 +145,72 @@ class ConnectionDropEvaluator(
         }
     }
 }
+
+/**
+ * Tracks recent 1-second RX samples and signals when sustained or peak throughput
+ * collapses sharply to near-zero, allowing the watchdog to run an immediate health check
+ * instead of waiting for the periodic tick.
+ */
+class TrafficDropDetector(
+    private val minBaselineAvgBps: Long = DEFAULT_MIN_BASELINE_AVG_BPS,
+    private val minHighSpikeBps: Long = DEFAULT_MIN_HIGH_SPIKE_BPS,
+    private val stallThresholdBps: Long = ConnectionDropEvaluator.DEFAULT_ACTIVE_RX_BYPASS_BPS,
+    private val dropRatioDivisor: Long = DEFAULT_DROP_RATIO_DIVISOR,
+    private val requiredStallTicks: Int = DEFAULT_REQUIRED_STALL_TICKS,
+    private val triggerCooldownMs: Long = DEFAULT_TRIGGER_COOLDOWN_MS
+) {
+    private val recentActiveSamples = ArrayDeque<Long>(6)
+    private var consecutiveStallTicks: Int = 0
+    private var lastTriggerAtMs: Long = 0L
+
+    fun reset() {
+        recentActiveSamples.clear()
+        consecutiveStallTicks = 0
+        lastTriggerAtMs = 0L
+    }
+
+    fun onSample(rxBytesPerSec: Long, nowMs: Long): Boolean {
+        val avgRecent = if (recentActiveSamples.isEmpty()) 0L else {
+            recentActiveSamples.sum() / recentActiveSamples.size
+        }
+        val peakRecent = recentActiveSamples.maxOrNull() ?: 0L
+        val hadActiveFlow = (recentActiveSamples.size >= 2 && avgRecent >= minBaselineAvgBps) ||
+            peakRecent >= minHighSpikeBps
+
+        val referenceLevel = maxOf(avgRecent, peakRecent)
+        val isStalledNow = rxBytesPerSec < stallThresholdBps &&
+            (referenceLevel <= 0L || rxBytesPerSec <= referenceLevel / dropRatioDivisor)
+
+        if (hadActiveFlow && isStalledNow) {
+            consecutiveStallTicks++
+            if (consecutiveStallTicks >= requiredStallTicks) {
+                val cooldownElapsed = lastTriggerAtMs <= 0L ||
+                    (nowMs - lastTriggerAtMs) < 0L ||
+                    (nowMs - lastTriggerAtMs) >= triggerCooldownMs
+                if (cooldownElapsed) {
+                    lastTriggerAtMs = nowMs
+                    consecutiveStallTicks = 0
+                    recentActiveSamples.clear()
+                    return true
+                }
+            }
+        } else {
+            consecutiveStallTicks = 0
+            if (rxBytesPerSec >= stallThresholdBps) {
+                if (recentActiveSamples.size >= 6) recentActiveSamples.removeFirst()
+                recentActiveSamples.addLast(rxBytesPerSec)
+            } else if (recentActiveSamples.isNotEmpty()) {
+                recentActiveSamples.removeFirst()
+            }
+        }
+        return false
+    }
+
+    companion object {
+        const val DEFAULT_MIN_BASELINE_AVG_BPS = 20_480L
+        const val DEFAULT_MIN_HIGH_SPIKE_BPS = 49_152L
+        const val DEFAULT_DROP_RATIO_DIVISOR = 10L
+        const val DEFAULT_REQUIRED_STALL_TICKS = 2
+        const val DEFAULT_TRIGGER_COOLDOWN_MS = 12_000L
+    }
+}

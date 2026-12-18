@@ -247,6 +247,7 @@ data class Subscription(
     val name: String = "",
     val url: String = "",
     val autoUpdateHours: Int = 12,
+    val paused: Boolean = false,
     val uploadBytes: Long = 0L,
     val downloadBytes: Long = 0L,
     val totalBytes: Long = 0L,
@@ -260,6 +261,7 @@ data class Subscription(
         "name" to name.trim().ifEmpty { "Subscription" }.take(160),
         "url" to url.trim().take(2048),
         "autoUpdateHours" to autoUpdateHours.coerceIn(0, 720),
+        "paused" to paused,
         "uploadBytes" to uploadBytes.coerceAtLeast(0L),
         "downloadBytes" to downloadBytes.coerceAtLeast(0L),
         "totalBytes" to totalBytes.coerceAtLeast(0L),
@@ -280,7 +282,50 @@ data class Subscription(
         "updatedAt" to FieldValue.serverTimestamp()
     )
 
+    fun toDetailsUpdateMap(): Map<String, Any> = mapOf(
+        "name" to name.trim().ifEmpty { "Subscription" }.take(160),
+        "url" to url.trim().take(2048),
+        "autoUpdateHours" to autoUpdateHours.coerceIn(0, 720),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+
     fun toUpdateMap(): Map<String, Any> = toCreateMap().filterKeys { it != "createdAt" }
+}
+
+object SubscriptionScopeFilter {
+    fun effectiveSelectedSubscriptionId(
+        subscriptions: List<Subscription>,
+        selectedSubscriptionId: String?
+    ): String? {
+        val clean = selectedSubscriptionId?.takeIf { it.isNotBlank() } ?: return null
+        return subscriptions.firstOrNull { it.id == clean && !it.paused }?.id
+    }
+
+    fun filterProfiles(
+        profiles: List<VpnProfile>,
+        subscriptions: List<Subscription>,
+        selectedSubscriptionId: String?
+    ): List<VpnProfile> {
+        val pausedIds = subscriptions.asSequence()
+            .filter { it.paused }
+            .map { it.id }
+            .toSet()
+        val activePool = profiles.filter { p ->
+            val subId = p.subscriptionId
+            subId.isNullOrBlank() || subId !in pausedIds
+        }
+        val activeSelectedId = effectiveSelectedSubscriptionId(subscriptions, selectedSubscriptionId)
+        return if (activeSelectedId != null) {
+            activePool.filter { it.subscriptionId == activeSelectedId }
+        } else {
+            activePool
+        }
+    }
+
+    fun isProfilePaused(profile: VpnProfile, pausedSubIds: Set<String>): Boolean {
+        val subId = profile.subscriptionId ?: return false
+        return subId.isNotBlank() && subId in pausedSubIds
+    }
 }
 
 @Keep
@@ -762,6 +807,7 @@ enum class ConnectionState {
     TESTING,
     CONNECTING,
     CONNECTED,
+    PAUSED,
     ERROR
 }
 

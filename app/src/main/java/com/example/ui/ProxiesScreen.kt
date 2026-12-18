@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
@@ -44,6 +46,8 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RssFeed
@@ -57,6 +61,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -89,6 +94,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -106,6 +112,7 @@ import com.example.core.SingBoxConfigCompiler
 import com.example.core.UriParser
 import com.example.i18n.LocalStrings
 import com.example.model.Subscription
+import com.example.model.SubscriptionScopeFilter
 import com.example.model.TlsTricksConfig
 import com.example.model.UiState
 import com.example.model.VpnProfile
@@ -122,6 +129,7 @@ fun ProxiesScreen(
     profilesState: UiState<List<VpnProfile>>,
     subscriptionsState: UiState<List<Subscription>>,
     activeProfileId: String?,
+    selectedSubscriptionId: String? = null,
     tlsConfig: TlsTricksConfig,
     warpConfig: WarpConfig,
     isRegisteringWarp: Boolean,
@@ -143,6 +151,9 @@ fun ProxiesScreen(
     onDeleteProfile: (VpnProfile) -> Unit,
     onImportRawText: (String) -> Unit,
     onAddSubscription: (name: String, url: String, intervalHours: Int) -> Unit,
+    onSelectSubscription: (String?) -> Unit = {},
+    onToggleSubscriptionPaused: (Subscription) -> Unit = {},
+    onEditSubscription: (Subscription, name: String, url: String, intervalHours: Int, refreshAfterSave: Boolean) -> Unit = { _, _, _, _, _ -> },
     onRefreshSubscription: (Subscription) -> Unit,
     onRefreshAllSubscriptions: () -> Unit,
     onDeleteSubscription: (Subscription) -> Unit,
@@ -162,6 +173,7 @@ fun ProxiesScreen(
 
     var showImportSheet by remember { mutableStateOf(false) }
     var showAddSubDialog by remember { mutableStateOf(false) }
+    var editingSubscription by remember { mutableStateOf<Subscription?>(null) }
     var showQrScanner by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<VpnProfile?>(null) }
     var showCreateProfile by remember { mutableStateOf(false) }
@@ -170,6 +182,12 @@ fun ProxiesScreen(
 
     val profiles = (profilesState as? UiState.Success)?.data ?: emptyList()
     val subscriptions = (subscriptionsState as? UiState.Success)?.data ?: emptyList()
+    val pausedSubIds = remember(subscriptions) {
+        subscriptions.asSequence().filter { it.paused }.map { it.id }.toSet()
+    }
+    val effectiveSelectedSubId = remember(subscriptions, selectedSubscriptionId) {
+        SubscriptionScopeFilter.effectiveSelectedSubscriptionId(subscriptions, selectedSubscriptionId)
+    }
 
     val filterChips = remember(profiles, strings.filterAll, strings.filterFavorites) {
         val presentProtocols = profiles.map { it.protocol.trim().lowercase() }.toSet()
@@ -204,10 +222,18 @@ fun ProxiesScreen(
         }
     }
 
-    val filteredProfiles = remember(profiles, searchQuery, activeFilter, sortBy, isFastestStrategy) {
+    val filteredProfiles = remember(
+        profiles,
+        searchQuery,
+        activeFilter,
+        sortBy,
+        isFastestStrategy,
+        effectiveSelectedSubId
+    ) {
         val q = searchQuery.trim().lowercase()
         profiles
             .filter { p ->
+                val matchesSub = effectiveSelectedSubId == null || p.subscriptionId == effectiveSelectedSubId
                 val matchesFilter = when (activeFilter) {
                     "all" -> true
                     "fav" -> p.favorite
@@ -219,7 +245,7 @@ fun ProxiesScreen(
                     p.address.lowercase().contains(q) ||
                     p.sni.lowercase().contains(q) ||
                     p.protocol.lowercase().contains(q)
-                matchesFilter && matchesQuery
+                matchesSub && matchesFilter && matchesQuery
             }
             .sortedWith(
                 when (sortBy) {
@@ -403,6 +429,16 @@ fun ProxiesScreen(
                     }
                 }
 
+                if (subscriptions.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    SubscriptionScopeBar(
+                        subscriptions = subscriptions,
+                        effectiveSelectedSubId = effectiveSelectedSubId,
+                        onSelectSubscription = onSelectSubscription,
+                        tagPrefix = "nodes_sub"
+                    )
+                }
+
                 Spacer(Modifier.height(8.dp))
 
                 when (profilesState) {
@@ -476,6 +512,10 @@ fun ProxiesScreen(
                                         ProfileNodeCard(
                                             profile = profile,
                                             selected = !isPureWarp && profile.id == activeProfileId,
+                                            isFromPausedSubscription = SubscriptionScopeFilter.isProfilePaused(
+                                                profile = profile,
+                                                pausedSubIds = pausedSubIds
+                                            ),
                                             isPinging = profile.id in pingingIds,
                                             preferSpeedDisplay = isFastestStrategy,
                                             onClick = { onSelectProfile(profile) },
@@ -517,6 +557,13 @@ fun ProxiesScreen(
                                 onPrimary = { showAddSubDialog = true }
                             )
                         } else {
+                            SubscriptionScopeBar(
+                                subscriptions = subscriptions,
+                                effectiveSelectedSubId = effectiveSelectedSubId,
+                                onSelectSubscription = onSelectSubscription,
+                                tagPrefix = "subs_tab_scope"
+                            )
+                            Spacer(Modifier.height(10.dp))
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(bottom = 92.dp),
@@ -525,7 +572,15 @@ fun ProxiesScreen(
                                 items(subscriptions, key = { it.id }) { sub ->
                                     SubscriptionCard(
                                         sub = sub,
+                                        isSelected = effectiveSelectedSubId == sub.id,
                                         isRefreshing = isRefreshingSubs,
+                                        onSelect = {
+                                            onSelectSubscription(
+                                                if (effectiveSelectedSubId == sub.id) null else sub.id
+                                            )
+                                        },
+                                        onTogglePause = { onToggleSubscriptionPaused(sub) },
+                                        onEdit = { editingSubscription = sub },
                                         onRefresh = { onRefreshSubscription(sub) },
                                         onCopyUrl = {
                                             clipboard.setText(AnnotatedString(sub.url))
@@ -596,13 +651,23 @@ fun ProxiesScreen(
         }
     }
 
-    if (showAddSubDialog) {
-        AddSubscriptionDialog(
-            onConfirm = { name, url, hours ->
+    if (showAddSubDialog || editingSubscription != null) {
+        SubscriptionEditorDialog(
+            initial = editingSubscription,
+            onConfirm = { name, url, hours, refreshAfterSave ->
+                val target = editingSubscription
                 showAddSubDialog = false
-                onAddSubscription(name, url, hours)
+                editingSubscription = null
+                if (target == null) {
+                    onAddSubscription(name, url, hours)
+                } else {
+                    onEditSubscription(target, name, url, hours, refreshAfterSave)
+                }
             },
-            onDismiss = { showAddSubDialog = false }
+            onDismiss = {
+                showAddSubDialog = false
+                editingSubscription = null
+            }
         )
     }
 
@@ -858,6 +923,7 @@ private fun BuiltInWarpNodeCard(
 private fun ProfileNodeCard(
     profile: VpnProfile,
     selected: Boolean,
+    isFromPausedSubscription: Boolean = false,
     isPinging: Boolean,
     preferSpeedDisplay: Boolean = false,
     onClick: () -> Unit,
@@ -887,6 +953,7 @@ private fun ProfileNodeCard(
         ),
         modifier = Modifier
             .fillMaxWidth()
+            .alpha(if (isFromPausedSubscription && !selected) 0.68f else 1f)
             .clip(RoundedCornerShape(20.dp))
             .combinedClickable(
                 onClick = onClick,
@@ -948,6 +1015,13 @@ private fun ProfileNodeCard(
                             text = profile.transport,
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (isFromPausedSubscription) {
+                        ProtocolPill(
+                            text = strings.subPausedBadge,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                         )
                     }
                 }
@@ -1048,21 +1122,121 @@ private fun ProfileNodeCard(
 }
 
 @Composable
+private fun SubscriptionScopeBar(
+    subscriptions: List<Subscription>,
+    effectiveSelectedSubId: String?,
+    onSelectSubscription: (String?) -> Unit,
+    tagPrefix: String
+) {
+    val strings = LocalStrings.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        FilterChip(
+            selected = effectiveSelectedSubId == null,
+            onClick = { onSelectSubscription(null) },
+            leadingIcon = if (effectiveSelectedSubId == null) {
+                {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            } else {
+                null
+            },
+            label = { Text(strings.subAllActive, maxLines = 1, softWrap = false) },
+            modifier = Modifier.testTag("${tagPrefix}_all")
+        )
+        subscriptions.forEach { sub ->
+            val selected = effectiveSelectedSubId == sub.id
+            FilterChip(
+                selected = selected,
+                onClick = { onSelectSubscription(sub.id) },
+                leadingIcon = when {
+                    sub.paused -> {
+                        {
+                            Icon(
+                                imageVector = Icons.Outlined.PauseCircle,
+                                contentDescription = strings.subPausedBadge,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    selected -> {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = strings.subSelected,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    else -> null
+                },
+                label = {
+                    Text(
+                        text = sub.name,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .widthIn(max = 160.dp)
+                            .alpha(if (sub.paused) 0.65f else 1f)
+                    )
+                },
+                modifier = Modifier.testTag("${tagPrefix}_${sub.id}")
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun SubscriptionCard(
     sub: Subscription,
+    isSelected: Boolean,
     isRefreshing: Boolean,
+    onSelect: () -> Unit,
+    onTogglePause: () -> Unit,
+    onEdit: () -> Unit,
     onRefresh: () -> Unit,
     onCopyUrl: () -> Unit,
     onDelete: () -> Unit
 ) {
     val strings = LocalStrings.current
+    var menuExpanded by remember { mutableStateOf(false) }
     val used = (sub.uploadBytes + sub.downloadBytes).coerceAtLeast(0L)
     val ratio = if (sub.totalBytes > 0L) (used.toFloat() / sub.totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
 
     Card(
         shape = RoundedCornerShape(20.dp),
-        border = liquidGlassBorder(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+        border = when {
+            isSelected -> BorderStroke(1.8.dp, MaterialTheme.colorScheme.primary)
+            else -> liquidGlassBorder()
+        },
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSelected) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (sub.paused) 0.76f else 1f)
+            .clip(RoundedCornerShape(20.dp))
+            .combinedClickable(
+                onClick = onSelect,
+                onLongClick = { menuExpanded = true }
+            )
+            .testTag("sub_card_${sub.id}")
     ) {
         Column(
             modifier = Modifier
@@ -1076,22 +1250,103 @@ private fun SubscriptionCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(sub.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = strings.subSelected,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        } else if (sub.paused) {
+                            Icon(
+                                imageVector = Icons.Outlined.PauseCircle,
+                                contentDescription = strings.subPausedBadge,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = sub.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
                     Text(
                         text = "${sub.nodeCount} ${strings.nodesCount} • ${if (sub.lastUpdatedEpochSec > 0) formatEpochDate(sub.lastUpdatedEpochSec) else strings.neverUpdated}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Row {
-                    IconButton(onClick = onRefresh, enabled = !isRefreshing) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onTogglePause,
+                        modifier = Modifier.testTag("sub_pause_btn_${sub.id}")
+                    ) {
+                        Icon(
+                            imageVector = if (sub.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                            contentDescription = if (sub.paused) strings.subResume else strings.subPause,
+                            tint = if (sub.paused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = onRefresh,
+                        enabled = !isRefreshing && !sub.paused,
+                        modifier = Modifier.testTag("sub_refresh_btn_${sub.id}")
+                    ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = strings.refresh)
                     }
-                    IconButton(onClick = onCopyUrl) {
-                        Icon(Icons.Outlined.ContentCopy, contentDescription = strings.copy)
-                    }
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Outlined.Delete, contentDescription = strings.delete, tint = MaterialTheme.colorScheme.error)
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.testTag("sub_menu_btn_${sub.id}")
+                        ) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = strings.editSubTitle)
+                        }
+                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (sub.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                        contentDescription = null
+                                    )
+                                },
+                                text = { Text(if (sub.paused) strings.subResume else strings.subPause) },
+                                onClick = { menuExpanded = false; onTogglePause() }
+                            )
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                                text = { Text(strings.edit) },
+                                onClick = { menuExpanded = false; onEdit() }
+                            )
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Rounded.CheckCircle, contentDescription = null) },
+                                text = { Text(if (isSelected) strings.subAllActive else strings.subUse) },
+                                onClick = { menuExpanded = false; onSelect() }
+                            )
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                                text = { Text(strings.copy) },
+                                onClick = { menuExpanded = false; onCopyUrl() }
+                            )
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Outlined.Delete,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                text = { Text(strings.delete, color = MaterialTheme.colorScheme.error) },
+                                onClick = { menuExpanded = false; onDelete() }
+                            )
+                        }
                     }
                 }
             }
@@ -1129,23 +1384,112 @@ private fun SubscriptionCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (sub.paused) {
+                        ProtocolPill(
+                            text = strings.subPausedBadge,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    } else if (isSelected) {
+                        ProtocolPill(
+                            text = strings.subSelected,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    if (sub.autoUpdateHours > 0) {
+                        ProtocolPill(
+                            text = "${sub.autoUpdateHours}h",
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = onEdit,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("sub_edit_btn_${sub.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(strings.edit, maxLines = 1, softWrap = false)
+                    }
+                    if (isSelected) {
+                        Button(
+                            onClick = onSelect,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("sub_use_btn_${sub.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.subSelected, maxLines = 1, softWrap = false)
+                        }
+                    } else {
+                        FilledTonalButton(
+                            onClick = onSelect,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("sub_use_btn_${sub.id}")
+                        ) {
+                            Text(
+                                text = if (sub.paused) strings.subResume else strings.subUse,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun AddSubscriptionDialog(
-    onConfirm: (name: String, url: String, intervalHours: Int) -> Unit,
+private fun SubscriptionEditorDialog(
+    initial: Subscription?,
+    onConfirm: (name: String, url: String, intervalHours: Int, refreshAfterSave: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val strings = LocalStrings.current
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    var interval by remember { mutableStateOf("12") }
+    val isEdit = initial != null
+    var name by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
+    var url by remember(initial) { mutableStateOf(initial?.url.orEmpty()) }
+    var interval by remember(initial) {
+        mutableStateOf((initial?.autoUpdateHours ?: 12).toString())
+    }
+    var refreshAfterSave by remember(initial) { mutableStateOf(false) }
+    val urlChanged = isEdit && url.trim() != initial?.url?.trim()
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(strings.addSubTitle) },
+        title = { Text(if (isEdit) strings.editSubTitle else strings.addSubTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -1153,7 +1497,9 @@ private fun AddSubscriptionDialog(
                     onValueChange = { name = it },
                     label = { Text(strings.subNameLabel) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("sub_name_input")
                 )
                 OutlinedTextField(
                     value = url,
@@ -1171,8 +1517,39 @@ private fun AddSubscriptionDialog(
                     label = { Text(strings.subIntervalLabel) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("sub_interval_input")
                 )
+                if (isEdit && initial?.paused != true) {
+                    Surface(
+                        onClick = { refreshAfterSave = !refreshAfterSave },
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("sub_refresh_on_save_row")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Checkbox(
+                                checked = refreshAfterSave || urlChanged,
+                                onCheckedChange = { refreshAfterSave = it }
+                            )
+                            Text(
+                                text = strings.subRefreshOnSave,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
             }
         },
         dismissButton = {
@@ -1183,12 +1560,19 @@ private fun AddSubscriptionDialog(
         confirmButton = {
             Button(
                 enabled = url.trim().length >= 8,
-                onClick = { onConfirm(name, url, interval.toIntOrNull() ?: 12) },
+                onClick = {
+                    onConfirm(
+                        name,
+                        url,
+                        interval.toIntOrNull() ?: 12,
+                        refreshAfterSave || urlChanged
+                    )
+                },
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 modifier = Modifier.testTag("sub_save_button")
             ) {
                 Text(
-                    text = strings.fetchAndSave,
+                    text = if (isEdit) strings.save else strings.fetchAndSave,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis

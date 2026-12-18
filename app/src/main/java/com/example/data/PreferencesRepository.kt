@@ -199,6 +199,7 @@ data class LocalAppPrefs(
     val dynamicColor: Boolean = true,
     val newYearTheme: Boolean = false,
     val selectedProfileId: String? = null,
+    val selectedSubscriptionId: String? = null,
     val hwid: HwidConfig = HwidConfig(),
     val coreEngine: CoreEnginePreference = CoreEnginePreference.AUTO,
     val stealth: StealthKeepAliveConfig = StealthKeepAliveConfig(),
@@ -208,7 +209,8 @@ data class LocalAppPrefs(
     val serviceTileIds: List<String>? = null,
     val customQuickTiles: List<CustomQuickTile> = emptyList(),
     val customServiceTiles: List<CustomServiceTile> = emptyList(),
-    val batteryOptPrompted: Boolean = false
+    val batteryOptPrompted: Boolean = false,
+    val setupCompleted: Boolean = false
 ) {
     val sanitizedPingAutoRefreshMinutes: Int
         get() = pingAutoRefreshMinutes.coerceIn(MIN_PING_AUTO_REFRESH_MIN, MAX_PING_AUTO_REFRESH_MIN)
@@ -244,6 +246,7 @@ class PreferencesRepository(private val context: Context) {
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val NEW_YEAR_THEME = booleanPreferencesKey("new_year_theme")
         val SELECTED_PROFILE_ID = stringPreferencesKey("selected_profile_id")
+        val SELECTED_SUBSCRIPTION_ID = stringPreferencesKey("selected_subscription_id")
         val CORE_ENGINE = stringPreferencesKey("core_engine")
         val HWID_ENABLED = booleanPreferencesKey("hwid_enabled")
         val HWID_VALUE = stringPreferencesKey("hwid_value")
@@ -278,6 +281,7 @@ class PreferencesRepository(private val context: Context) {
         val CUSTOM_QUICK_TILES = stringPreferencesKey("custom_quick_tiles")
         val CUSTOM_SERVICE_TILES = stringPreferencesKey("custom_service_tiles")
         val BATTERY_OPT_PROMPTED = booleanPreferencesKey("battery_opt_prompted")
+        val SETUP_COMPLETED = booleanPreferencesKey("setup_completed")
     }
 
     private fun readStealth(p: Preferences): StealthKeepAliveConfig = StealthKeepAliveConfig(
@@ -311,6 +315,7 @@ class PreferencesRepository(private val context: Context) {
                 dynamicColor = p[Keys.DYNAMIC_COLOR] ?: true,
                 newYearTheme = p[Keys.NEW_YEAR_THEME] ?: false,
                 selectedProfileId = p[Keys.SELECTED_PROFILE_ID]?.takeIf { it.isNotBlank() },
+                selectedSubscriptionId = p[Keys.SELECTED_SUBSCRIPTION_ID]?.takeIf { it.isNotBlank() },
                 hwid = HwidConfig(
                     enabled = p[Keys.HWID_ENABLED] ?: false,
                     hwid = p[Keys.HWID_VALUE].orEmpty(),
@@ -330,7 +335,8 @@ class PreferencesRepository(private val context: Context) {
                 serviceTileIds = TileOrderManager.decodeTileCsv(p[Keys.SERVICE_CHECK_TILES]),
                 customQuickTiles = TileOrderManager.decodeCustomQuickTiles(p[Keys.CUSTOM_QUICK_TILES]),
                 customServiceTiles = TileOrderManager.decodeCustomServiceTiles(p[Keys.CUSTOM_SERVICE_TILES]),
-                batteryOptPrompted = p[Keys.BATTERY_OPT_PROMPTED] ?: false
+                batteryOptPrompted = p[Keys.BATTERY_OPT_PROMPTED] ?: false,
+                setupCompleted = p[Keys.SETUP_COMPLETED] ?: false
             )
         }
 
@@ -371,6 +377,13 @@ class PreferencesRepository(private val context: Context) {
         safeEdit {
             if (id.isNullOrBlank()) it.remove(Keys.SELECTED_PROFILE_ID)
             else it[Keys.SELECTED_PROFILE_ID] = id
+        }
+    }
+
+    suspend fun setSelectedSubscriptionId(id: String?) {
+        safeEdit {
+            if (id.isNullOrBlank()) it.remove(Keys.SELECTED_SUBSCRIPTION_ID)
+            else it[Keys.SELECTED_SUBSCRIPTION_ID] = id
         }
     }
 
@@ -469,6 +482,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setBatteryOptPrompted(prompted: Boolean = true) {
         safeEdit { it[Keys.BATTERY_OPT_PROMPTED] = prompted }
+    }
+
+    suspend fun setSetupCompleted(completed: Boolean = true) {
+        safeEdit { it[Keys.SETUP_COMPLETED] = completed }
     }
 
     suspend fun setQuickSetupTiles(ids: List<String>?) {

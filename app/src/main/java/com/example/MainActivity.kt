@@ -67,6 +67,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -76,6 +77,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -105,6 +109,7 @@ import com.example.ui.QrScannerDialog
 import com.example.ui.ServiceServerPickerSheet
 import com.example.ui.SettingsScreen
 import com.example.ui.SettingsSection
+import com.example.ui.SetupWizardScreen
 import com.example.ui.TileEditorSheet
 import com.example.ui.TileEditorTab
 import com.example.ui.theme.HasuapTheme
@@ -122,9 +127,11 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -155,27 +162,35 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val prefsRepo = remember { PreferencesRepository(applicationContext) }
-            val localPrefs by prefsRepo.prefs.collectAsStateWithLifecycle(initialValue = LocalAppPrefs())
+            val loadedPrefs by prefsRepo.prefs.collectAsStateWithLifecycle(initialValue = null)
+            val localPrefs = loadedPrefs ?: LocalAppPrefs()
             val deepLink by pendingDeepLink.collectAsStateWithLifecycle()
             val tileConnectPending by pendingTileConnect.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
             var crashReport by remember { mutableStateOf(previousCrash) }
 
+            var appliedExcludeFromRecents by remember { mutableStateOf<Boolean?>(null) }
             LaunchedEffect(localPrefs.stealth.excludeFromRecents) {
-                runCatching {
-                    val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-                    am?.appTasks?.forEach { task ->
-                        task.setExcludeFromRecents(localPrefs.stealth.excludeFromRecents)
+                val desired = localPrefs.stealth.excludeFromRecents
+                if (!desired && appliedExcludeFromRecents == null) return@LaunchedEffect
+                appliedExcludeFromRecents = desired
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                        am?.appTasks?.forEach { task ->
+                            task.setExcludeFromRecents(desired)
+                        }
                     }
                 }
             }
 
             LaunchedEffect(localPrefs.stealth.blockScreenshots) {
                 runCatching {
+                    val hasSecure = (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
                     if (localPrefs.stealth.blockScreenshots) {
-                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                        if (!hasSecure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     } else {
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                        if (hasSecure) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     }
                 }
             }
@@ -212,13 +227,22 @@ class MainActivity : ComponentActivity() {
                     newYearTheme = localPrefs.newYearTheme
                 ) {
                     CompositionLocalProvider(LocalStrings provides stringsFor(localPrefs.language)) {
-                        HasuapRoot(
-                            prefsRepo = prefsRepo,
-                            pendingDeepLink = deepLink,
-                            onConsumeDeepLink = { pendingDeepLink.value = null },
-                            pendingTileConnect = tileConnectPending,
-                            onConsumeTileConnect = { pendingTileConnect.value = false }
-                        )
+                        if (loadedPrefs == null) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.background)
+                            )
+                        } else {
+                            HasuapRoot(
+                                localPrefs = localPrefs,
+                                prefsRepo = prefsRepo,
+                                pendingDeepLink = deepLink,
+                                onConsumeDeepLink = { pendingDeepLink.value = null },
+                                pendingTileConnect = tileConnectPending,
+                                onConsumeTileConnect = { pendingTileConnect.value = false }
+                            )
+                        }
                     }
                 }
             }
@@ -288,6 +312,7 @@ private data class NavTab(
 
 @Composable
 private fun HasuapRoot(
+    localPrefs: LocalAppPrefs,
     prefsRepo: PreferencesRepository,
     pendingDeepLink: String?,
     onConsumeDeepLink: () -> Unit,
@@ -297,41 +322,69 @@ private fun HasuapRoot(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
-    val firebaseAuth = remember { runCatching { Firebase.auth }.getOrNull() }
-    var currentUser by remember { mutableStateOf(firebaseAuth?.currentUser) }
+    var firebaseAuth by remember { mutableStateOf<FirebaseAuth?>(null) }
+    var currentUser by remember { mutableStateOf<FirebaseUser?>(null) }
+
+    LaunchedEffect(Unit) {
+        val auth = withContext(Dispatchers.IO) {
+            runCatching { Firebase.auth }.getOrNull()
+        }
+        firebaseAuth = auth
+        currentUser = auth?.currentUser
+    }
 
     DisposableEffect(firebaseAuth) {
-        if (firebaseAuth == null) return@DisposableEffect onDispose {}
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+        val auth = firebaseAuth ?: return@DisposableEffect onDispose {}
+        val listener = FirebaseAuth.AuthStateListener { updated ->
+            currentUser = updated.currentUser
         }
-        firebaseAuth.addAuthStateListener(listener)
-        onDispose { firebaseAuth.removeAuthStateListener(listener) }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
     }
 
     // No automatic sign-in at startup: users launch directly in local mode unless
     // they already hold an active session or manually sign in via Settings -> Account.
     val user = currentUser
-    val sessionKey = user?.uid ?: "local"
-    key(sessionKey) {
-        HasuapApp(
+    val handleAuthSuccess: () -> Unit = {
+        val auth = firebaseAuth ?: runCatching { Firebase.auth }.getOrNull().also { firebaseAuth = it }
+        currentUser = auth?.currentUser
+    }
+    val handleSignOut: () -> Unit = {
+        HasuapVpnService.stop(context.applicationContext)
+        AuthManager.signOut(credentialManager, scope) {
+            currentUser = null
+        }
+    }
+
+    if (!localPrefs.setupCompleted) {
+        SetupWizardScreen(
+            localPrefs = localPrefs,
             user = user,
-            sessionKey = sessionKey,
-            prefsRepo = prefsRepo,
-            pendingDeepLink = pendingDeepLink,
-            onConsumeDeepLink = onConsumeDeepLink,
-            pendingTileConnect = pendingTileConnect,
-            onConsumeTileConnect = onConsumeTileConnect,
-            onAuthSuccess = {
-                currentUser = firebaseAuth?.currentUser
-            },
-            onSignOut = {
-                HasuapVpnService.stop(context.applicationContext)
-                AuthManager.signOut(credentialManager, scope) {
-                    currentUser = null
-                }
-            }
+            onLanguageChange = { lang -> scope.launch { prefsRepo.setLanguage(lang) } },
+            onThemeModeChange = { mode -> scope.launch { prefsRepo.setThemeMode(mode) } },
+            onThemePaletteChange = { palette -> scope.launch { prefsRepo.setThemePalette(palette) } },
+            onDynamicColorChange = { enabled -> scope.launch { prefsRepo.setDynamicColor(enabled) } },
+            onNewYearThemeChange = { enabled -> scope.launch { prefsRepo.setNewYearTheme(enabled) } },
+            onAuthSuccess = handleAuthSuccess,
+            onSignOut = handleSignOut,
+            onComplete = { scope.launch { prefsRepo.setSetupCompleted(true) } }
         )
+    } else {
+        val sessionKey = user?.uid ?: "local"
+        key(sessionKey) {
+            HasuapApp(
+                user = user,
+                sessionKey = sessionKey,
+                prefsRepo = prefsRepo,
+                pendingDeepLink = pendingDeepLink,
+                onConsumeDeepLink = onConsumeDeepLink,
+                pendingTileConnect = pendingTileConnect,
+                onConsumeTileConnect = onConsumeTileConnect,
+                onAuthSuccess = handleAuthSuccess,
+                onSignOut = handleSignOut,
+                onRunSetupWizard = { scope.launch { prefsRepo.setSetupCompleted(false) } }
+            )
+        }
     }
 }
 
@@ -345,7 +398,8 @@ private fun HasuapApp(
     pendingTileConnect: Boolean,
     onConsumeTileConnect: () -> Unit,
     onAuthSuccess: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onRunSetupWizard: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val strings = LocalStrings.current
@@ -493,6 +547,7 @@ private fun HasuapApp(
         if (pendingTileConnect && profilesState !is UiState.Loading) {
             onConsumeTileConnect()
             if (connectionState == ConnectionState.DISCONNECTED ||
+                connectionState == ConnectionState.PAUSED ||
                 connectionState == ConnectionState.ERROR
             ) {
                 triggerConnect()
@@ -600,6 +655,22 @@ private fun HasuapApp(
     }
 
     val semantic = LocalSemanticColors.current
+    val snowScrollOffsets = remember { mutableStateMapOf<Int, Float>() }
+    val snowScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (consumed.y != 0f) {
+                    snowScrollOffsets[selectedTab] = (snowScrollOffsets[selectedTab] ?: 0f) - consumed.y
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         if (semantic.isLiquidGlass) {
             LiquidGlassBackdrop(
@@ -617,6 +688,7 @@ private fun HasuapApp(
             NewYearBackdropAura(
                 isDark = semantic.isDark,
                 primaryColor = MaterialTheme.colorScheme.primary,
+                scrollOffsetPx = { snowScrollOffsets[selectedTab] ?: 0f },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -631,6 +703,14 @@ private fun HasuapApp(
             contentColor = MaterialTheme.colorScheme.onBackground,
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                if (semantic.isNewYear) {
+                    NewYearOverlayLayer(
+                        isDark = semantic.isDark,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
             bottomBar = {
                 if (!useRail) {
                     NavigationBar(
@@ -671,6 +751,7 @@ private fun HasuapApp(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .nestedScroll(snowScrollConnection)
             ) {
                 if (useRail) {
                     NavigationRail(
@@ -703,6 +784,7 @@ private fun HasuapApp(
                         activeProfile = activeProfile,
                         profiles = profiles,
                         subscriptions = subscriptions,
+                        selectedSubscriptionId = localPrefs.selectedSubscriptionId,
                         routingRules = routingRules,
                         pingingIds = pingingIds,
                         activePingState = activePingState,
@@ -720,6 +802,14 @@ private fun HasuapApp(
                         isCloudMode = isCloudMode,
                         isPingingAll = isPingingAll,
                         onToggleConnect = triggerConnect,
+                        onPauseConnection = vm::pauseConnection,
+                        onResumeConnection = {
+                            vm.resumeConnection { intent ->
+                                launchSafely { vpnPermissionLauncher.launch(intent) }
+                            }
+                        },
+                        onDisconnectConnection = vm::disconnectConnection,
+                        onSelectSubscription = vm::selectSubscription,
                         onSelectTunnelMode = { mode ->
                             vm.setTunnelMode(mode) { intent ->
                                 launchSafely { vpnPermissionLauncher.launch(intent) }
@@ -768,6 +858,7 @@ private fun HasuapApp(
                         profilesState = profilesState,
                         subscriptionsState = subscriptionsState,
                         activeProfileId = activeProfile?.id,
+                        selectedSubscriptionId = localPrefs.selectedSubscriptionId,
                         tlsConfig = settings.tlsConfig,
                         warpConfig = settings.warpConfig,
                         isRegisteringWarp = isRegisteringWarp,
@@ -793,6 +884,9 @@ private fun HasuapApp(
                         onDeleteProfile = vm::deleteProfile,
                         onImportRawText = vm::importRawText,
                         onAddSubscription = vm::addAndFetchSubscription,
+                        onSelectSubscription = vm::selectSubscription,
+                        onToggleSubscriptionPaused = vm::toggleSubscriptionPaused,
+                        onEditSubscription = vm::updateSubscriptionDetails,
                         onRefreshSubscription = vm::refreshSubscription,
                         onRefreshAllSubscriptions = vm::refreshAllSubscriptions,
                         onDeleteSubscription = vm::deleteSubscription,
@@ -904,16 +998,11 @@ private fun HasuapApp(
                         onRegisterWarp = vm::registerWarpAccount,
                         onScanWarpEndpoints = vm::scanWarpEndpoints,
                         onSaveWarpAsNode = vm::saveWarpAsNode,
+                        onRunSetupWizard = onRunSetupWizard,
                         modifier = Modifier.weight(1f)
                     )
                 }
             }
-        }
-        if (semantic.isNewYear) {
-            NewYearOverlayLayer(
-                isDark = semantic.isDark,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
 

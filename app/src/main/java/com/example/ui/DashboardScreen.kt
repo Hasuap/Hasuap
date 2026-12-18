@@ -24,6 +24,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,12 +41,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -54,6 +57,8 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -63,15 +68,19 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TravelExplore
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -84,6 +93,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
@@ -117,6 +127,7 @@ import com.example.model.IncyPreset
 import com.example.model.RoutingRule
 import com.example.model.SelectionMode
 import com.example.model.Subscription
+import com.example.model.SubscriptionScopeFilter
 import com.example.model.TrafficSnapshot
 import com.example.model.TunnelSettings
 import com.example.model.VpnProfile
@@ -146,6 +157,7 @@ fun DashboardScreen(
     activeProfile: VpnProfile?,
     profiles: List<VpnProfile>,
     subscriptions: List<Subscription>,
+    selectedSubscriptionId: String? = null,
     routingRules: List<RoutingRule>,
     pingingIds: Set<String>,
     activePingState: ActivePingState,
@@ -163,6 +175,10 @@ fun DashboardScreen(
     isCloudMode: Boolean,
     isPingingAll: Boolean,
     onToggleConnect: () -> Unit,
+    onPauseConnection: () -> Unit = {},
+    onResumeConnection: () -> Unit = onToggleConnect,
+    onDisconnectConnection: () -> Unit = onToggleConnect,
+    onSelectSubscription: (String?) -> Unit = {},
     onSelectTunnelMode: (TunnelMode) -> Unit,
     onSelectMode: (SelectionMode) -> Unit,
     onSelectPureWarp: () -> Unit,
@@ -190,7 +206,13 @@ fun DashboardScreen(
     val strings = LocalStrings.current
     val haptic = LocalHapticFeedback.current
     var isSubscriptionExpanded by remember { mutableStateOf(false) }
-    val profileCount = profiles.size
+    val effectiveSelectedSubId = remember(subscriptions, selectedSubscriptionId) {
+        SubscriptionScopeFilter.effectiveSelectedSubscriptionId(subscriptions, selectedSubscriptionId)
+    }
+    val availableProfiles = remember(profiles, subscriptions, selectedSubscriptionId) {
+        SubscriptionScopeFilter.filterProfiles(profiles, subscriptions, selectedSubscriptionId)
+    }
+    val profileCount = availableProfiles.size
     val isPureWarp = settings.warpConfig.enabled &&
         settings.warpConfig.modeEnum == WarpMode.DIRECT
     val activeTargetKey = if (isPureWarp) {
@@ -212,14 +234,15 @@ fun DashboardScreen(
     val isActivePingViaTunnel = matchingActivePing?.viaTunnel == true &&
         connectionState == ConnectionState.CONNECTED
 
-    // Resolve the currently active subscription and all its servers
-    val activeSubId = remember(activeProfile, profiles, subscriptions) {
+    // Resolve the currently active subscription and all its non-paused servers
+    val activeSubId = remember(effectiveSelectedSubId, activeProfile, availableProfiles, subscriptions) {
         val fromActive = activeProfile?.subscriptionId?.takeIf { it.isNotBlank() }
         when {
+            effectiveSelectedSubId != null -> effectiveSelectedSubId
             fromActive != null -> fromActive
             activeProfile != null -> null // Active node is standalone
             else -> subscriptions.firstOrNull { sub ->
-                profiles.any { it.subscriptionId == sub.id }
+                !sub.paused && availableProfiles.any { it.subscriptionId == sub.id }
             }?.id
         }
     }
@@ -227,12 +250,12 @@ fun DashboardScreen(
         if (activeSubId == null) null else subscriptions.firstOrNull { it.id == activeSubId }
     }
     val isFastestStrategy = settings.autoSelectConfig.strategyEnum == AutoSelectStrategy.FASTEST
-    val subscriptionNodes = remember(profiles, activeSubId, isFastestStrategy) {
+    val subscriptionNodes = remember(availableProfiles, activeSubId, isFastestStrategy) {
         val scoped = if (activeSubId != null) {
-            profiles.filter { it.subscriptionId == activeSubId }
+            availableProfiles.filter { it.subscriptionId == activeSubId }
         } else {
-            val standalone = profiles.filter { it.subscriptionId.isNullOrBlank() }
-            standalone.ifEmpty { profiles }
+            val standalone = availableProfiles.filter { it.subscriptionId.isNullOrBlank() }
+            standalone.ifEmpty { availableProfiles }
         }
         scoped.sortedWith(
             compareBy<VpnProfile>(
@@ -346,6 +369,18 @@ fun DashboardScreen(
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onToggleConnect()
                     },
+                    onPauseClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onPauseConnection()
+                    },
+                    onResumeClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onResumeConnection()
+                    },
+                    onDisconnectClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onDisconnectConnection()
+                    },
                     onSelectTunnelMode = { mode ->
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelectTunnelMode(mode)
@@ -426,6 +461,78 @@ fun DashboardScreen(
                                 onSelectPureWarp()
                             }
                         )
+
+                        if (subscriptions.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FilterChip(
+                                    selected = effectiveSelectedSubId == null,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSelectSubscription(null)
+                                    },
+                                    leadingIcon = if (effectiveSelectedSubId == null) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    } else null,
+                                    label = { Text(strings.subAllActive, maxLines = 1, softWrap = false) },
+                                    modifier = Modifier.testTag("dashboard_sub_all")
+                                )
+                                subscriptions.forEach { sub ->
+                                    val selectedSub = effectiveSelectedSubId == sub.id
+                                    FilterChip(
+                                        selected = selectedSub,
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSelectSubscription(sub.id)
+                                        },
+                                        leadingIcon = when {
+                                            sub.paused -> {
+                                                {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.PauseCircle,
+                                                        contentDescription = strings.subPausedBadge,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                            selectedSub -> {
+                                                {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.CheckCircle,
+                                                        contentDescription = strings.subSelected,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                            else -> null
+                                        },
+                                        label = {
+                                            Text(
+                                                text = sub.name,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier
+                                                    .widthIn(max = 150.dp)
+                                                    .alpha(if (sub.paused) 0.65f else 1f)
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("dashboard_sub_${sub.id}")
+                                    )
+                                }
+                            }
+                        }
 
                         if (!isPureWarp && profileCount > 0) {
                             val activeTargetService = remember(settings.autoSelectConfig, customServiceTiles) {
@@ -706,14 +813,15 @@ fun DashboardScreen(
                                                     tint = MaterialTheme.colorScheme.onPrimaryContainer
                                                 )
                                             }
+                                            val allSubsArePaused = profiles.isNotEmpty() && subscriptions.any { it.paused }
                                             Column {
                                                 Text(
-                                                    text = strings.noNodeSelected,
+                                                    text = if (allSubsArePaused) strings.msgAllSubsPaused else strings.noNodeSelected,
                                                     style = MaterialTheme.typography.titleSmall,
                                                     color = MaterialTheme.colorScheme.onSurface
                                                 )
                                                 Text(
-                                                    text = strings.addFirstServer,
+                                                    text = if (allSubsArePaused) strings.subScopeSummary else strings.addFirstServer,
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.primary
                                                 )
@@ -1252,6 +1360,9 @@ private fun ConnectionOrbitCard(
     isTestingActivePing: Boolean,
     isPingViaTunnel: Boolean,
     onClick: () -> Unit,
+    onPauseClick: () -> Unit,
+    onResumeClick: () -> Unit,
+    onDisconnectClick: () -> Unit,
     onSelectTunnelMode: (TunnelMode) -> Unit,
     onPingActive: () -> Unit,
     onNotify: (String) -> Unit
@@ -1260,6 +1371,7 @@ private fun ConnectionOrbitCard(
     val semantic = LocalSemanticColors.current
     val clipboard = LocalClipboardManager.current
     val isActive = connectionState == ConnectionState.CONNECTED
+    val isPaused = connectionState == ConnectionState.PAUSED
     val isBusy = connectionState == ConnectionState.CONNECTING || connectionState == ConnectionState.TESTING
     val isError = connectionState == ConnectionState.ERROR
     val isDropWarning = isActive && (
@@ -1278,6 +1390,7 @@ private fun ConnectionOrbitCard(
             isDropWarning -> error
             isDropSuspect -> semantic.pingMedium
             isActive -> primary
+            isPaused -> MaterialTheme.colorScheme.secondaryContainer
             isBusy -> tertiary
             isError -> error
             else -> MaterialTheme.colorScheme.surfaceContainerHighest
@@ -1288,6 +1401,7 @@ private fun ConnectionOrbitCard(
     val orbIconColor by animateColorAsState(
         targetValue = when {
             isActive -> MaterialTheme.colorScheme.onPrimary
+            isPaused -> MaterialTheme.colorScheme.onSecondaryContainer
             isBusy -> MaterialTheme.colorScheme.onTertiary
             isError -> MaterialTheme.colorScheme.onError
             else -> MaterialTheme.colorScheme.onSurface
@@ -1316,6 +1430,7 @@ private fun ConnectionOrbitCard(
         ConnectionState.DISCONNECTED -> strings.statusDisconnected
         ConnectionState.TESTING -> strings.statusTesting
         ConnectionState.CONNECTING -> strings.statusConnecting
+        ConnectionState.PAUSED -> strings.statusPaused
         ConnectionState.CONNECTED -> when {
             tunnelMode == TunnelMode.PROXY -> strings.statusProxyActive
             coreStatus == CoreEngineStatus.NATIVE_LIBBOX -> strings.statusConnected
@@ -1473,6 +1588,13 @@ private fun ConnectionOrbitCard(
                             color = orbIconColor,
                             strokeWidth = 3.5.dp
                         )
+                    } else if (isPaused) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = strings.tapToResume,
+                            modifier = Modifier.size(52.dp),
+                            tint = orbIconColor
+                        )
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.PowerSettingsNew,
@@ -1490,7 +1612,11 @@ private fun ConnectionOrbitCard(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    color = if (isActive) primary else MaterialTheme.colorScheme.onSurface
+                    color = when {
+                        isActive -> primary
+                        isPaused -> MaterialTheme.colorScheme.secondary
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
                 )
             }
 
@@ -1498,6 +1624,11 @@ private fun ConnectionOrbitCard(
 
             val subline = when {
                 isActive -> "${formatDuration(elapsedMs)}  •  " + (
+                    if (settings.warpConfig.enabled && settings.warpConfig.modeEnum == WarpMode.DIRECT)
+                        "WARP"
+                    else activeProfile?.name ?: "sing-box"
+                )
+                isPaused -> "${strings.tapToResume}  •  " + (
                     if (settings.warpConfig.enabled && settings.warpConfig.modeEnum == WarpMode.DIRECT)
                         "WARP"
                     else activeProfile?.name ?: "sing-box"
@@ -1523,6 +1654,87 @@ private fun ConnectionOrbitCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+
+            AnimatedVisibility(visible = isActive || isBusy || isPaused) {
+                Row(
+                    modifier = Modifier.padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isPaused) {
+                        Button(
+                            onClick = onResumeClick,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("dashboard_resume_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.resumeConnection, maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = onDisconnectClick,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("dashboard_disconnect_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.disconnectConnection, maxLines = 1, softWrap = false)
+                        }
+                    } else {
+                        FilledTonalButton(
+                            onClick = onPauseClick,
+                            enabled = isActive || connectionState == ConnectionState.CONNECTING,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("dashboard_pause_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Pause,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.pauseConnection, maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = onDisconnectClick,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("dashboard_disconnect_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PowerSettingsNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.disconnectConnection, maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            }
 
             val healthBadgeLabel = if (isActive) {
                 when (tunnelHealthState) {

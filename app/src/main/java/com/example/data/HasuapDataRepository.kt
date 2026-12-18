@@ -35,6 +35,8 @@ interface HasuapDataRepository {
     suspend fun deleteAllProfiles(): Result<Unit>
 
     suspend fun addSubscription(sub: Subscription): Result<String>
+    suspend fun updateSubscription(sub: Subscription): Result<Unit>
+    suspend fun setSubscriptionPaused(subscriptionId: String, paused: Boolean): Result<Unit>
     suspend fun updateSubscriptionTelemetry(sub: Subscription): Result<Unit>
     suspend fun deleteSubscriptionAndNodes(subscriptionId: String): Result<Unit>
 

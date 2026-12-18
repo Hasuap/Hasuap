@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.AuthManager
 import com.example.i18n.AppLanguage
@@ -174,8 +175,8 @@ fun AuthScreen(
                         shape = RoundedCornerShape(28.dp)
                     )
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_auth_hero_1796562269260),
+                AsyncImage(
+                    model = R.drawable.img_auth_hero_1796562269260,
                     contentDescription = strings.authTagline,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop

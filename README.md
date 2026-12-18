@@ -8,15 +8,36 @@
 
 [![GitHub](https://img.shields.io/badge/GitHub-Hasuap%2FHasuap-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Hasuap/Hasuap)
 [![Releases](https://img.shields.io/badge/Releases-Latest%20APK-0B6B5A?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/Hasuap/Hasuap/releases/latest)
+[![Guide RU](https://img.shields.io/badge/%D0%98%D0%BD%D1%81%D1%82%D1%80%D1%83%D0%BA%D1%86%D0%B8%D1%8F-RU-2563EB?style=for-the-badge)](docs/GUIDE_RU.md)
+[![Guide EN](https://img.shields.io/badge/User%20Guide-EN-0F766E?style=for-the-badge)](docs/GUIDE_EN.md)
 ![Platform](https://img.shields.io/badge/Android-7.0%2B%20(API%2024--36)-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![Language](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
-![Design](https://img.shields.io/badge/Material%203-6%20Themes%20%2B%20AMOLED-4355B9?style=for-the-badge&logo=materialdesign&logoColor=white)
+![Design](https://img.shields.io/badge/Material%203-7%20Themes%20%2B%20AMOLED%20%2B%20Glass-4355B9?style=for-the-badge&logo=materialdesign&logoColor=white)
 ![sing-box](https://img.shields.io/badge/sing--box-libbox%202.1.5-1F2937?style=for-the-badge)
 ![Xray-core](https://img.shields.io/badge/Xray--core-26.11.9-0F766E?style=for-the-badge)
 ![ABI](https://img.shields.io/badge/ABI-arm64--v8a%20%7C%20armeabi--v7a%20%7C%20x86%20%7C%20x86__64%20%7C%20universal-2563EB?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-GPL--3.0--or--later-D97706?style=for-the-badge)
 
 </div>
+
+---
+
+## Подробная инструкция по настройке / User Guide
+
+Полное и понятное руководство по каждому экрану, режиму и пункту настроек (с параметрами по умолчанию и рекомендациями):
+
+- **[Полное руководство на русском языке (`docs/GUIDE_RU.md`)](docs/GUIDE_RU.md)**
+- **[Complete English User Guide (`docs/GUIDE_EN.md`)](docs/GUIDE_EN.md)**
+
+Основные разделы инструкции:
+1. [Быстрый старт и Главный экран](docs/GUIDE_RU.md#быстрый-старт-и-главный-экран) · [Пауза подключения и фильтр подписок](docs/GUIDE_RU.md#прокси-подписки-и-пауза-подписок)
+2. [Аккаунт, облако Google Firestore, HWID и бэкапы](docs/GUIDE_RU.md#профиль-облако-hwid-и-резервные-копии)
+3. [Тюнинг, фрагментация TLS, uTLS/ECH/Mux и Cloudflare WARP](docs/GUIDE_RU.md#тюнинг-анти-dpi-и-cloudflare-warp)
+4. [Автовыбор серверов, тест скорости и фоновый автопинг](docs/GUIDE_RU.md#автовыбор-сервера-и-автопинг)
+5. [Ядро (`sing-box` / `Xray-core`), DNS/FakeIP, TUN/MTU и логи](docs/GUIDE_RU.md#ядро-сеть-и-диагностика)
+6. [Туннель, автодетект обрыва при падении трафика, батарея и Root Proxy (`iptables`)](docs/GUIDE_RU.md#туннель-стабильность-скрытность-и-root)
+7. [Маршрутизация и раздельное туннелирование по приложениям](docs/GUIDE_RU.md#маршрутизация-и-приложения)
+8. [Темы оформления (`Жидкое стекло`, `AMOLED`, `Новогоднее оформление`) и плитки](docs/GUIDE_RU.md#внешний-вид-темы-и-маскировка)
 
 ---
 
@@ -53,9 +74,8 @@
 - **Тест доступности сервисов** — проверка популярных заблокированных и гео-ограниченных ресурсов (YouTube, Telegram, Discord, X, Instagram, WhatsApp, Steam, ChatGPT, Gemini и др.) с определением геоблокировок.
 - **Инструменты отладки:** живые логи в реальном времени, просмотр скомпилированного JSON-конфига `sing-box` и график скорости трафика.
 
-### Темы, справочник и импорт
-- **Оформление:** 6 цветовых палитр (включая чисто чёрную **AMOLED Ночь**), поддержка *Material You*, системная/светлая/тёмная темы и редактор плиток дашборда и шторки Android.
-- **Удобные настройки:** глобальный поиск по всем настройкам и встроенный **Справочник (Гид)** с подробным описанием каждого пункта, значениями по умолчанию и советами.
+- **Удобные настройки и пауза:** кнопка **Пауза / Продолжить** на главном экране и в уведомлении VPN, редактирование/пауза/выбор подписок, автопроверка обрыва при резком падении скорости трафика, глобальный поиск по настройкам и встроенный **Справочник** со ссылками на полную инструкцию на GitHub.
+- **Оформление:** 7 цветовых палитр (включая **Жидкое стекло** и чисто чёрную **AMOLED Ночь**), поддержка *Material You*, независимое **Новогоднее оформление** поверх любой темы и редактор плиток дашборда и шторки Android.
 - **QR-сканер на CameraX**, распознавание QR-кодов из галереи (Android Photo Picker), импорт/экспорт (URI, Base64, JSON, ZIP-бэкапы), настройка `User-Agent`/HWID, локальное хранилище + опциональная облачная синхронизация Google/Firestore и поддержка русского/английского языков.
 
 ---
@@ -192,6 +212,8 @@ export KEY_PASSWORD="your-key-password"
 │   ├── build.gradle.kts           # Opt-in ABI splits и проброс версии из Gradle properties
 │   └── src/main/                  # Исходный код Kotlin, Compose UI, VPN-сервис и ресурсы
 ├── docs/
+│   ├── GUIDE_RU.md                # Подробная инструкция по каждому пункту (RU)
+│   ├── GUIDE_EN.md                # Complete User Guide (EN)
 │   └── logo.svg                   # Векторный логотип для документации
 ├── scripts/
 │   ├── build-release.sh           # Локальная сборка всех ABI и опционального AAB

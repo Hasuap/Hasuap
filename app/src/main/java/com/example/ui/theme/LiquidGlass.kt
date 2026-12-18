@@ -257,12 +257,16 @@ fun liquidGlassChromeColor(fallback: Color): Color {
 @Composable
 fun liquidGlassTopBarColors(): TopAppBarColors {
     val semantic = LocalSemanticColors.current
-    return if (semantic.isLiquidGlass) {
-        TopAppBarDefaults.topAppBarColors(
-            containerColor = Color.Transparent,
-            scrolledContainerColor = liquidGlassChromeColor(MaterialTheme.colorScheme.surface)
-        )
-    } else {
-        TopAppBarDefaults.topAppBarColors()
+    val scrolledColor = when {
+        semantic.isLiquidGlass -> liquidGlassChromeColor(MaterialTheme.colorScheme.surface)
+        semantic.isNewYear -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.86f)
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
     }
+    return TopAppBarDefaults.topAppBarColors(
+        containerColor = Color.Transparent,
+        scrolledContainerColor = scrolledColor,
+        titleContentColor = MaterialTheme.colorScheme.onBackground,
+        navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+        actionIconContentColor = MaterialTheme.colorScheme.onBackground
+    )
 }

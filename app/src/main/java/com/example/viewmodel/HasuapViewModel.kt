@@ -56,6 +56,7 @@ import com.example.model.RoutingRule
 import com.example.model.RuleMatchType
 import com.example.model.SelectionMode
 import com.example.model.Subscription
+import com.example.model.SubscriptionScopeFilter
 import com.example.model.TileOrderManager
 import com.example.model.TrafficSnapshot
 import com.example.model.TunnelSettings
@@ -329,19 +330,21 @@ class HasuapViewModel(
 
     val activeProfile: StateFlow<VpnProfile?> = combine(
         profiles,
+        subscriptions,
         settings,
         localPrefs,
         serviceMatchCacheVersion
-    ) { list, cfg, lp, _ ->
+    ) { list, subs, cfg, lp, _ ->
+        val scopedList = SubscriptionScopeFilter.filterProfiles(list, subs, lp.selectedSubscriptionId)
         val verified = if (cfg.selectionModeEnum != SelectionMode.MANUAL) {
-            activeCachedVerifiedIds(cfg, lp.customServiceTiles, list)
+            activeCachedVerifiedIds(cfg, lp.customServiceTiles, scopedList)
         } else {
             null
         }
         val pool = if (!verified.isNullOrEmpty()) {
-            list.filter { it.id in verified }.ifEmpty { list }
+            scopedList.filter { it.id in verified }.ifEmpty { scopedList }
         } else {
-            list
+            scopedList
         }
         LatencyProber.selectBestNode(
             profiles = pool,
@@ -378,6 +381,7 @@ class HasuapViewModel(
 
     private data class CompiledPrefsKey(
         val selectedProfileId: String?,
+        val selectedSubscriptionId: String?,
         val tunnelMode: TunnelMode,
         val listenAddress: String,
         val sanitizedPort: Int,
@@ -385,10 +389,11 @@ class HasuapViewModel(
     )
 
     val compiledConfig: StateFlow<CompiledSingBoxResult> = combine(
-        profiles,
+        combine(profiles, subscriptions) { list, subs -> list to subs },
         localPrefs.map { lp ->
             CompiledPrefsKey(
                 selectedProfileId = lp.selectedProfileId,
+                selectedSubscriptionId = lp.selectedSubscriptionId,
                 tunnelMode = lp.stealth.tunnelMode,
                 listenAddress = lp.stealth.listenAddress,
                 sanitizedPort = lp.stealth.sanitizedPort,
@@ -398,15 +403,16 @@ class HasuapViewModel(
         settings,
         routingRules,
         serviceMatchCacheVersion
-    ) { list, lpKey, cfg, rules, _ ->
+    ) { (list, subs), lpKey, cfg, rules, _ ->
         runCatching {
+            val scopedList = SubscriptionScopeFilter.filterProfiles(list, subs, lpKey.selectedSubscriptionId)
             val verifiedIds = if (cfg.selectionModeEnum != SelectionMode.MANUAL) {
-                activeCachedVerifiedIds(cfg, lpKey.customServiceTiles, list)
+                activeCachedVerifiedIds(cfg, lpKey.customServiceTiles, scopedList)
             } else {
                 null
             }
             SingBoxConfigCompiler.compile(
-                profiles = list,
+                profiles = scopedList,
                 selectedProfileId = lpKey.selectedProfileId,
                 settings = cfg,
                 rules = rules,
@@ -432,18 +438,24 @@ class HasuapViewModel(
         .stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5000L),
-            SingBoxConfigCompiler.compile(emptyList(), null, TunnelSettings(), emptyList(), appContext.packageName)
+            CompiledSingBoxResult(
+                json = "{}",
+                outboundCount = 0,
+                routeRuleCount = 0,
+                lineCount = 1,
+                warnings = emptyList()
+            )
         )
 
     init {
         val modeTag = if (isCloudMode) "cloud" else "local"
-        val xrayReady = XrayCoreBridge.isAvailable(appContext)
-        LiveLogBuffer.i(
-            "Hasuap",
-            "Session initialized (mode=$modeTag, engine=${coreStatus.value.name}, xray=${if (xrayReady) "ready" else "unavailable"})"
-        )
         runCatching { LatencyProber.init(appContext) }
-        safeLaunch {
+        safeLaunch(Dispatchers.IO) {
+            val xrayReady = XrayCoreBridge.isAvailable(appContext)
+            LiveLogBuffer.i(
+                "Hasuap",
+                "Session initialized (mode=$modeTag, engine=${coreStatus.value.name}, xray=${if (xrayReady) "ready" else "unavailable"})"
+            )
             prefsRepo.ensureHwidInitialized()
         }
         safeLaunch {
@@ -472,7 +484,9 @@ class HasuapViewModel(
                             _activePingState.value = cur.copy(isTesting = false)
                         }
                     }
-                    ConnectionState.DISCONNECTED, ConnectionState.ERROR -> {
+                    ConnectionState.PAUSED,
+                    ConnectionState.DISCONNECTED,
+                    ConnectionState.ERROR -> {
                         activePingGeneration.incrementAndGet()
                         activePingJob?.cancel()
                         val cur = _activePingState.value
@@ -552,8 +566,14 @@ class HasuapViewModel(
         dropRecoveryJob = safeLaunch {
             LiveLogBuffer.i("Watchdog", "Coordinating recovery after drop: $reason")
             emitMessage(currentStrings().msgDropReconnecting)
-            val cfg = localVault.currentSnapshot().settings
-            var nodeList = localVault.currentSnapshot().profiles
+            val snap = localVault.currentSnapshot()
+            val cfg = snap.settings
+            val subs = subscriptions.value.ifEmpty { snap.subscriptions }
+            var nodeList = SubscriptionScopeFilter.filterProfiles(
+                profiles = snap.profiles,
+                subscriptions = subs,
+                selectedSubscriptionId = localPrefs.value.selectedSubscriptionId
+            )
             val customTiles = localPrefs.value.customServiceTiles
             val failedId = localPrefs.value.selectedProfileId
             val isPureWarp = cfg.warpConfig.enabled && cfg.warpConfig.modeEnum == WarpMode.DIRECT
@@ -671,6 +691,8 @@ class HasuapViewModel(
         onRequestVpnPermission: ((Intent) -> Unit)?,
         overrideSettings: TunnelSettings? = null,
         overrideSelectedId: String? = null,
+        overrideSelectedSubscriptionId: String? = null,
+        hasSubscriptionOverride: Boolean = false,
         skipAutoProbe: Boolean = false,
         forceServiceProbe: Boolean = false,
         onPermissionUnavailable: (() -> Unit)? = null
@@ -679,6 +701,8 @@ class HasuapViewModel(
             launchTunnelAfterPermission(
                 overrideSettings = overrideSettings,
                 overrideSelectedId = overrideSelectedId,
+                overrideSelectedSubscriptionId = overrideSelectedSubscriptionId,
+                hasSubscriptionOverride = hasSubscriptionOverride,
                 overrideStealth = stealth,
                 skipAutoProbe = skipAutoProbe,
                 forceServiceProbe = forceServiceProbe
@@ -698,6 +722,8 @@ class HasuapViewModel(
                     launchTunnelAfterPermission(
                         overrideSettings = overrideSettings,
                         overrideSelectedId = overrideSelectedId,
+                        overrideSelectedSubscriptionId = overrideSelectedSubscriptionId,
+                        hasSubscriptionOverride = hasSubscriptionOverride,
                         overrideStealth = stealth,
                         skipAutoProbe = skipAutoProbe,
                         forceServiceProbe = forceServiceProbe
@@ -714,16 +740,60 @@ class HasuapViewModel(
             }
     }
 
-    fun requestToggleConnection(onRequestVpnPermission: (Intent) -> Unit) {
+    fun pauseConnection() {
         val state = connectionState.value
-        if (state == ConnectionState.CONNECTED || state == ConnectionState.CONNECTING || state == ConnectionState.TESTING) {
-            HasuapVpnService.stop(appContext)
-            return
+        if (state == ConnectionState.CONNECTED || state == ConnectionState.CONNECTING) {
+            HasuapVpnService.pause(appContext)
+        }
+    }
+
+    fun resumeConnection(onRequestVpnPermission: (Intent) -> Unit) {
+        if (connectionState.value != ConnectionState.PAUSED) return
+        val stealth = localPrefs.value.stealth
+        if (stealth.tunnelMode == TunnelMode.TUN) {
+            val prep = prepareVpnIntentSafely().getOrNull()
+            if (prep != null) {
+                _pendingVpnConnect.value = true
+                onRequestVpnPermission(prep)
+                return
+            }
+        }
+        HasuapVpnService.resume(appContext)
+    }
+
+    fun disconnectConnection() {
+        HasuapVpnService.stop(appContext)
+    }
+
+    fun requestToggleConnection(onRequestVpnPermission: (Intent) -> Unit) {
+        when (connectionState.value) {
+            ConnectionState.CONNECTED,
+            ConnectionState.CONNECTING,
+            ConnectionState.TESTING -> {
+                HasuapVpnService.stop(appContext)
+                return
+            }
+            ConnectionState.PAUSED -> {
+                resumeConnection(onRequestVpnPermission)
+                return
+            }
+            ConnectionState.DISCONNECTED,
+            ConnectionState.ERROR -> Unit
         }
         val cfg = settings.value
         val hasWarpDirect = cfg.warpConfig.enabled && cfg.warpConfig.modeEnum == WarpMode.DIRECT
-        if (profiles.value.isEmpty() && !hasWarpDirect) {
-            emitMessage(currentStrings().msgNeedServerOrWarp)
+        val activePool = SubscriptionScopeFilter.filterProfiles(
+            profiles = profiles.value,
+            subscriptions = subscriptions.value,
+            selectedSubscriptionId = localPrefs.value.selectedSubscriptionId
+        )
+        if (activePool.isEmpty() && !hasWarpDirect) {
+            val msg = if (profiles.value.isNotEmpty() && subscriptions.value.any { it.paused }) {
+                currentStrings().msgAllSubsPaused
+            } else {
+                currentStrings().msgNeedServerOrWarp
+            }
+            emitMessage(msg)
             return
         }
         prepareAndLaunchTunnel(
@@ -746,6 +816,8 @@ class HasuapViewModel(
     private fun launchTunnelAfterPermission(
         overrideSettings: TunnelSettings? = null,
         overrideSelectedId: String? = null,
+        overrideSelectedSubscriptionId: String? = null,
+        hasSubscriptionOverride: Boolean = false,
         overrideCoreEngine: CoreEnginePreference? = null,
         overrideStealth: StealthKeepAliveConfig? = null,
         skipAutoProbe: Boolean = false,
@@ -760,10 +832,33 @@ class HasuapViewModel(
             stopAndAwaitServicePicker()
             var startedService = false
             try {
-                var cfg = overrideSettings ?: localVault.currentSnapshot().settings
-                var nodeList = profiles.value.ifEmpty { localVault.currentSnapshot().profiles }
+                val snap = localVault.currentSnapshot()
+                var cfg = overrideSettings ?: snap.settings
+                val allNodes = profiles.value.ifEmpty { snap.profiles }
+                val subsList = subscriptions.value.ifEmpty { snap.subscriptions }
+                val effectiveSubId = if (hasSubscriptionOverride) {
+                    overrideSelectedSubscriptionId
+                } else {
+                    localPrefs.value.selectedSubscriptionId
+                }
+                var nodeList = SubscriptionScopeFilter.filterProfiles(
+                    profiles = allNodes,
+                    subscriptions = subsList,
+                    selectedSubscriptionId = effectiveSubId
+                )
                 val customServiceTiles = localPrefs.value.customServiceTiles
                 val hasWarpDirect = cfg.warpConfig.enabled && cfg.warpConfig.modeEnum == WarpMode.DIRECT
+                if (nodeList.isEmpty() && !hasWarpDirect) {
+                    HasuapVpnService.resetToDisconnected()
+                    emitMessage(
+                        if (allNodes.isNotEmpty() && subsList.any { it.paused }) {
+                            currentStrings().msgAllSubsPaused
+                        } else {
+                            currentStrings().msgNeedServerOrWarp
+                        }
+                    )
+                    return@safeLaunch
+                }
 
                 // If WARP is enabled without credentials, auto-register a real X25519 account before starting sing-box
                 if (cfg.warpConfig.enabled && !cfg.warpConfig.hasCredentials) {
@@ -1085,6 +1180,24 @@ class HasuapViewModel(
     fun selectProfile(profile: VpnProfile) {
         safeLaunch {
             prefsRepo.setSelectedProfileId(profile.id)
+            val profileSubId = profile.subscriptionId?.takeIf { it.isNotBlank() }
+            if (profileSubId != null) {
+                val targetSub = subscriptions.value.firstOrNull { it.id == profileSubId }
+                if (targetSub?.paused == true) {
+                    repository.setSubscriptionPaused(targetSub.id, false)
+                }
+            }
+            val curSelectedSubId = localPrefs.value.selectedSubscriptionId
+            val nextSelectedSubId = if (curSelectedSubId != null && curSelectedSubId != profileSubId) {
+                profileSubId
+            } else {
+                curSelectedSubId
+            }
+            val hasSubOverride = nextSelectedSubId != curSelectedSubId
+            if (hasSubOverride) {
+                prefsRepo.setSelectedSubscriptionId(nextSelectedSubId)
+            }
+
             var updated = localVault.currentSnapshot().settings
             mutateTunnelSettingsLocked { cfg ->
                 val wasPureWarp = cfg.warpConfig.enabled && cfg.warpConfig.modeEnum == WarpMode.DIRECT
@@ -1108,6 +1221,8 @@ class HasuapViewModel(
                 launchTunnelAfterPermission(
                     overrideSettings = updated,
                     overrideSelectedId = profile.id,
+                    overrideSelectedSubscriptionId = nextSelectedSubId,
+                    hasSubscriptionOverride = hasSubOverride,
                     skipAutoProbe = true
                 )
             }
@@ -1349,8 +1464,18 @@ class HasuapViewModel(
     }
 
     private suspend fun runPingAll(silent: Boolean, forceSpeedTest: Boolean = false) {
-        val list = profiles.value
-        if (list.isEmpty() || _isPingingAll.value) return
+        val allNodes = profiles.value
+        val list = SubscriptionScopeFilter.filterProfiles(
+            profiles = allNodes,
+            subscriptions = subscriptions.value,
+            selectedSubscriptionId = localPrefs.value.selectedSubscriptionId
+        )
+        if (list.isEmpty() || _isPingingAll.value) {
+            if (!silent && allNodes.isNotEmpty() && list.isEmpty()) {
+                emitMessage(currentStrings().msgAllSubsPaused)
+            }
+            return
+        }
         _isPingingAll.value = true
         val activeId = activeProfile.value?.id
         val curSettings = localVault.currentSnapshot().settings
@@ -1775,12 +1900,17 @@ class HasuapViewModel(
         }
 
         val allProfiles = profiles.value
+        val unpausedProfiles = SubscriptionScopeFilter.filterProfiles(
+            profiles = allProfiles,
+            subscriptions = subscriptions.value,
+            selectedSubscriptionId = null
+        )
         val scoped = when (state.scopeKey) {
-            ServicePickerUiState.SCOPE_ALL -> allProfiles
-            ServicePickerUiState.SCOPE_FAVORITES -> allProfiles.filter { it.favorite }
+            ServicePickerUiState.SCOPE_ALL -> unpausedProfiles
+            ServicePickerUiState.SCOPE_FAVORITES -> unpausedProfiles.filter { it.favorite }
             else -> allProfiles.filter { it.subscriptionId == state.scopeKey }
         }.ifEmpty {
-            if (state.scopeKey == ServicePickerUiState.SCOPE_ALL) emptyList() else allProfiles
+            if (state.scopeKey == ServicePickerUiState.SCOPE_ALL) emptyList() else unpausedProfiles
         }
 
         if (scoped.isEmpty()) {
@@ -2120,12 +2250,17 @@ class HasuapViewModel(
     fun refreshAllSubscriptions() {
         val list = subscriptions.value
         if (list.isEmpty()) return
+        val activeSubs = list.filterNot { it.paused }
+        if (activeSubs.isEmpty()) {
+            emitMessage(currentStrings().msgAllSubsPaused)
+            return
+        }
         safeLaunch {
             _isRefreshingSubs.value = true
             var totalNodes = 0
             try {
                 val hwidCfg = prefsRepo.prefs.first().hwid
-                list.forEach { sub ->
+                activeSubs.forEach { sub ->
                     SubscriptionFetcher.fetch(sub.url, sub.id, hwidConfig = hwidCfg).onSuccess { fetched ->
                         repository.replaceProfilesForSubscription(sub.id, fetched.profiles)
                         repository.updateSubscriptionTelemetry(
@@ -2148,9 +2283,251 @@ class HasuapViewModel(
         }
     }
 
+    fun selectSubscription(subscriptionId: String?) {
+        safeLaunch {
+            val cleanId = subscriptionId?.takeIf { it.isNotBlank() }
+            val snapBefore = localVault.currentSnapshot()
+            val targetSub = cleanId?.let { id ->
+                subscriptions.value.firstOrNull { it.id == id }
+                    ?: snapBefore.subscriptions.firstOrNull { it.id == id }
+            }
+            if (cleanId != null && targetSub == null) return@safeLaunch
+
+            var unpaused = false
+            if (targetSub != null && targetSub.paused) {
+                repository.setSubscriptionPaused(targetSub.id, false)
+                    .onFailure {
+                        emitMessage(it.localizedMessage ?: "Failed to resume subscription")
+                        return@safeLaunch
+                    }
+                unpaused = true
+            }
+
+            prefsRepo.setSelectedSubscriptionId(cleanId)
+            var updatedSettings = localVault.currentSnapshot().settings
+            val wasPureWarp = updatedSettings.warpConfig.enabled &&
+                updatedSettings.warpConfig.modeEnum == WarpMode.DIRECT
+            if (wasPureWarp) {
+                mutateTunnelSettingsLocked { cur ->
+                    cur.copy(
+                        warpConfig = cur.warpConfig.copy(
+                            enabled = false,
+                            mode = WarpMode.PROXY_TO_WARP.key
+                        )
+                    )
+                }.onSuccess { (_, next) -> updatedSettings = next }
+            }
+
+            val snapAfter = localVault.currentSnapshot()
+            val refreshedSubs = snapAfter.subscriptions.map { s ->
+                if (cleanId != null && s.id == cleanId) s.copy(paused = false) else s
+            }
+            val scopedNodes = SubscriptionScopeFilter.filterProfiles(
+                profiles = snapAfter.profiles,
+                subscriptions = refreshedSubs,
+                selectedSubscriptionId = cleanId
+            )
+            val best = LatencyProber.selectBestNode(
+                profiles = scopedNodes,
+                settings = updatedSettings,
+                currentSelectedId = localPrefs.value.selectedProfileId
+            )
+            if (best != null) {
+                prefsRepo.setSelectedProfileId(best.id)
+            }
+
+            cachedServiceMatch = null
+            serviceMatchCacheVersion.value = System.currentTimeMillis()
+
+            val s = currentStrings()
+            val msg = when {
+                targetSub == null -> s.msgAllSubsSelected
+                unpaused -> String.format(s.msgSubResumed, targetSub.name)
+                else -> String.format(s.msgSubSelected, targetSub.name)
+            }
+            emitMessage(msg)
+
+            val curState = connectionState.value
+            if (curState == ConnectionState.CONNECTED || curState == ConnectionState.CONNECTING) {
+                val hasWarpDirect = updatedSettings.warpConfig.enabled &&
+                    updatedSettings.warpConfig.modeEnum == WarpMode.DIRECT
+                if (scopedNodes.isNotEmpty() || hasWarpDirect) {
+                    launchTunnelAfterPermission(
+                        overrideSettings = updatedSettings,
+                        overrideSelectedId = best?.id,
+                        overrideSelectedSubscriptionId = cleanId,
+                        hasSubscriptionOverride = true,
+                        skipAutoProbe = true
+                    )
+                } else {
+                    HasuapVpnService.stop(appContext)
+                }
+            }
+        }
+    }
+
+    fun toggleSubscriptionPaused(sub: Subscription) {
+        if (sub.id.isBlank()) return
+        safeLaunch {
+            val nextPaused = !sub.paused
+            repository.setSubscriptionPaused(sub.id, nextPaused)
+                .onFailure {
+                    emitMessage(it.localizedMessage ?: "Failed to update subscription")
+                    return@safeLaunch
+                }
+
+            val snap = localVault.currentSnapshot()
+            val updatedSubs = snap.subscriptions.map {
+                if (it.id == sub.id) it.copy(paused = nextPaused) else it
+            }
+            val curSelectedSubId = localPrefs.value.selectedSubscriptionId
+            val nextSelectedSubId = if (nextPaused && curSelectedSubId == sub.id) {
+                null
+            } else {
+                curSelectedSubId
+            }
+            if (nextSelectedSubId != curSelectedSubId) {
+                prefsRepo.setSelectedSubscriptionId(nextSelectedSubId)
+            }
+
+            val scopedNodes = SubscriptionScopeFilter.filterProfiles(
+                profiles = snap.profiles,
+                subscriptions = updatedSubs,
+                selectedSubscriptionId = nextSelectedSubId
+            )
+            val curSelectedProfileId = localPrefs.value.selectedProfileId
+            val activeNodeAffected = curSelectedProfileId != null &&
+                snap.profiles.firstOrNull { it.id == curSelectedProfileId }?.subscriptionId == sub.id
+            val fallbackBest = if (nextPaused && (activeNodeAffected || curSelectedSubId == sub.id)) {
+                LatencyProber.selectBestNode(
+                    profiles = scopedNodes,
+                    settings = snap.settings,
+                    currentSelectedId = null
+                ).also { best ->
+                    prefsRepo.setSelectedProfileId(best?.id)
+                }
+            } else {
+                null
+            }
+
+            cachedServiceMatch = null
+            serviceMatchCacheVersion.value = System.currentTimeMillis()
+
+            val s = currentStrings()
+            emitMessage(
+                if (nextPaused) String.format(s.msgSubPaused, sub.name)
+                else String.format(s.msgSubResumed, sub.name)
+            )
+
+            val curState = connectionState.value
+            if (nextPaused &&
+                (curState == ConnectionState.CONNECTED ||
+                    curState == ConnectionState.CONNECTING ||
+                    curState == ConnectionState.PAUSED) &&
+                (activeNodeAffected || curSelectedSubId == sub.id)
+            ) {
+                val hasWarpDirect = snap.settings.warpConfig.enabled &&
+                    snap.settings.warpConfig.modeEnum == WarpMode.DIRECT
+                if (scopedNodes.isEmpty() && !hasWarpDirect) {
+                    HasuapVpnService.stop(appContext)
+                    emitMessage(s.msgAllSubsPaused)
+                } else if (curState == ConnectionState.PAUSED) {
+                    HasuapVpnService.stop(appContext)
+                } else {
+                    launchTunnelAfterPermission(
+                        overrideSettings = snap.settings,
+                        overrideSelectedId = fallbackBest?.id,
+                        overrideSelectedSubscriptionId = nextSelectedSubId,
+                        hasSubscriptionOverride = true,
+                        skipAutoProbe = true
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateSubscriptionDetails(
+        sub: Subscription,
+        name: String,
+        url: String,
+        intervalHours: Int,
+        refreshAfterSave: Boolean = false
+    ) {
+        val cleanUrl = url.trim()
+        if (sub.id.isBlank() || cleanUrl.length < 8) {
+            emitMessage(currentStrings().msgValidationError)
+            return
+        }
+        val cleanName = name.trim()
+            .ifBlank { runCatching { Uri.parse(cleanUrl).host }.getOrNull().orEmpty() }
+            .ifBlank { "Subscription" }
+            .take(160)
+        val cleanHours = intervalHours.coerceIn(0, 720)
+        val urlChanged = cleanUrl != sub.url.trim()
+        val updatedSub = sub.copy(
+            name = cleanName,
+            url = cleanUrl,
+            autoUpdateHours = cleanHours
+        )
+        safeLaunch {
+            repository.updateSubscription(updatedSub)
+                .onFailure {
+                    emitMessage(it.localizedMessage ?: "Failed to update subscription")
+                    return@safeLaunch
+                }
+            emitMessage(String.format(currentStrings().msgSubSaved, cleanName))
+            if ((refreshAfterSave || urlChanged) && !sub.paused) {
+                refreshSubscription(updatedSub)
+            }
+        }
+    }
+
     fun deleteSubscription(sub: Subscription) {
         safeLaunch {
+            val wasSelectedSub = localPrefs.value.selectedSubscriptionId == sub.id
+            val curSelectedProfileId = localPrefs.value.selectedProfileId
+            val activeNodeOwnedBySub = curSelectedProfileId != null &&
+                profiles.value.firstOrNull { it.id == curSelectedProfileId }?.subscriptionId == sub.id
+
             repository.deleteSubscriptionAndNodes(sub.id)
+                .onSuccess {
+                    if (wasSelectedSub) {
+                        prefsRepo.setSelectedSubscriptionId(null)
+                    }
+                    val snap = localVault.currentSnapshot()
+                    val scopedNodes = SubscriptionScopeFilter.filterProfiles(
+                        profiles = snap.profiles,
+                        subscriptions = snap.subscriptions,
+                        selectedSubscriptionId = if (wasSelectedSub) null else localPrefs.value.selectedSubscriptionId
+                    )
+                    if (activeNodeOwnedBySub || wasSelectedSub) {
+                        val best = LatencyProber.selectBestNode(
+                            profiles = scopedNodes,
+                            settings = snap.settings,
+                            currentSelectedId = null
+                        )
+                        prefsRepo.setSelectedProfileId(best?.id)
+                        val curState = connectionState.value
+                        if (curState == ConnectionState.CONNECTED ||
+                            curState == ConnectionState.CONNECTING ||
+                            curState == ConnectionState.PAUSED
+                        ) {
+                            val hasWarpDirect = snap.settings.warpConfig.enabled &&
+                                snap.settings.warpConfig.modeEnum == WarpMode.DIRECT
+                            if ((scopedNodes.isEmpty() && !hasWarpDirect) || curState == ConnectionState.PAUSED) {
+                                HasuapVpnService.stop(appContext)
+                            } else {
+                                launchTunnelAfterPermission(
+                                    overrideSettings = snap.settings,
+                                    overrideSelectedId = best?.id,
+                                    overrideSelectedSubscriptionId = if (wasSelectedSub) null else localPrefs.value.selectedSubscriptionId,
+                                    hasSubscriptionOverride = wasSelectedSub,
+                                    skipAutoProbe = true
+                                )
+                            }
+                        }
+                    }
+                }
                 .onFailure { emitMessage(it.localizedMessage ?: "Delete failed") }
         }
     }
@@ -2237,12 +2614,17 @@ class HasuapViewModel(
                         emitMessage(String.format(currentStrings().msgServiceAutoTargetSaved, resolved.name))
                     }
                     val curState = connectionState.value
+                    val scopedProfiles = SubscriptionScopeFilter.filterProfiles(
+                        profiles.value,
+                        subscriptions.value,
+                        localPrefs.value.selectedSubscriptionId
+                    )
                     if (reconnectIfActive &&
                         (curState == ConnectionState.CONNECTED || curState == ConnectionState.CONNECTING) &&
-                        profiles.value.isNotEmpty()
+                        scopedProfiles.isNotEmpty()
                     ) {
                         val hasCache = resolved != null &&
-                            activeCachedVerifiedIds(next, customTiles, profiles.value) != null
+                            activeCachedVerifiedIds(next, customTiles, scopedProfiles) != null
                         launchTunnelAfterPermission(
                             overrideSettings = next,
                             skipAutoProbe = hasCache || resolved == null,
@@ -2276,7 +2658,12 @@ class HasuapViewModel(
                 ?: ServiceReachabilityChecker.targets.first()
         }
 
-        if (profiles.value.isEmpty()) {
+        val scopedProfiles = SubscriptionScopeFilter.filterProfiles(
+            profiles.value,
+            subscriptions.value,
+            localPrefs.value.selectedSubscriptionId
+        )
+        if (scopedProfiles.isEmpty()) {
             emitMessage(currentStrings().servicePickerNoServers)
             return
         }
@@ -2337,11 +2724,16 @@ class HasuapViewModel(
                         if (nextKey == null) cachedServiceMatch = null
                         serviceMatchCacheVersion.value = System.currentTimeMillis()
                     }
-                    val verifiedIds = activeCachedVerifiedIds(next, customTiles, profiles.value)
+                    val scopedProfiles = SubscriptionScopeFilter.filterProfiles(
+                        profiles.value,
+                        subscriptions.value,
+                        localPrefs.value.selectedSubscriptionId
+                    )
+                    val verifiedIds = activeCachedVerifiedIds(next, customTiles, scopedProfiles)
                     val pool = if (!verifiedIds.isNullOrEmpty()) {
-                        profiles.value.filter { it.id in verifiedIds }.ifEmpty { profiles.value }
+                        scopedProfiles.filter { it.id in verifiedIds }.ifEmpty { scopedProfiles }
                     } else {
-                        profiles.value
+                        scopedProfiles
                     }
                     if (next.selectionModeEnum != SelectionMode.MANUAL && pool.isNotEmpty()) {
                         LatencyProber.selectBestNode(
@@ -2352,7 +2744,7 @@ class HasuapViewModel(
                             prefsRepo.setSelectedProfileId(best.id)
                         }
                     }
-                    if (connectionState.value == ConnectionState.CONNECTED && profiles.value.isNotEmpty()) {
+                    if (connectionState.value == ConnectionState.CONNECTED && scopedProfiles.isNotEmpty()) {
                         val targetChangedToNewService = nextKey != null && prevKey != nextKey && verifiedIds == null
                         launchTunnelAfterPermission(
                             overrideSettings = next,
@@ -2896,7 +3288,8 @@ class HasuapViewModel(
     fun clearAllData() {
         safeLaunch {
             if (connectionState.value == ConnectionState.CONNECTED ||
-                connectionState.value == ConnectionState.CONNECTING
+                connectionState.value == ConnectionState.CONNECTING ||
+                connectionState.value == ConnectionState.PAUSED
             ) {
                 HasuapVpnService.stop(appContext)
             }
@@ -2905,6 +3298,7 @@ class HasuapViewModel(
             repository.clearAllUserData()
                 .onSuccess {
                     prefsRepo.setSelectedProfileId(null)
+                    prefsRepo.setSelectedSubscriptionId(null)
                     emitMessage(
                         if (isCloudMode) currentStrings().msgCloudCleared
                         else currentStrings().msgLocalCleared

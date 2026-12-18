@@ -7,12 +7,14 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -44,22 +46,41 @@ private data class SnowflakeSeed(
     val swayAmpDp: Float,
     val swayCycles: Int,
     val phaseRad: Float,
-    val isCrystal: Boolean
+    val isCrystal: Boolean,
+    val scrollFactor: Float
 )
+
+internal fun computeSnowflakeWrappedY(
+    yOffset: Float,
+    snowCycle: Float,
+    speedCycles: Int,
+    scrollOffsetPx: Float,
+    wrapHeightPx: Float,
+    scrollFactor: Float = 1f,
+    topMarginPx: Float = 16f
+): Pair<Float, Float> {
+    if (wrapHeightPx <= 0f) return 0f to 0f
+    val raw = yOffset * wrapHeightPx +
+        snowCycle * speedCycles * wrapHeightPx -
+        scrollOffsetPx * scrollFactor
+    val wrapped = ((raw % wrapHeightPx) + wrapHeightPx) % wrapHeightPx
+    val progress = wrapped / wrapHeightPx
+    return (-topMarginPx + wrapped) to progress
+}
 
 /**
  * Ambient winter shimmer + drifting snowfall rendered on the background layer behind the main
- * Scaffold, so cards, buttons, and text always remain unobstructed in the foreground.
- * Kept gentle and translucent so AMOLED blacks, Liquid Glass orbs, and other palettes shine through.
+ * Scaffold, scrolling smoothly with vertical page scroll while cards stay unobstructed in front.
  */
 @Composable
 fun NewYearBackdropAura(
     isDark: Boolean,
     primaryColor: Color,
+    scrollOffsetPx: () -> Float = { 0f },
     modifier: Modifier = Modifier
 ) {
     val snowflakes = remember {
-        List(34) { idx ->
+        List(36) { idx ->
             val f1 = ((idx * 37 + 13) % 97) / 97f
             val f2 = ((idx * 53 + 29) % 89) / 89f
             val f3 = ((idx * 71 + 19) % 79) / 79f
@@ -72,7 +93,8 @@ fun NewYearBackdropAura(
                 swayAmpDp = 6f + 12f * f3,
                 swayCycles = 1 + (idx % 2),
                 phaseRad = (f1 * 2f * PI).toFloat(),
-                isCrystal = idx % 4 == 0
+                isCrystal = idx % 4 == 0,
+                scrollFactor = 0.92f + 0.08f * (idx % 3)
             )
         }
     }
@@ -141,10 +163,20 @@ fun NewYearBackdropAura(
             center = Offset(w * 0.88f, h * 0.11f)
         )
 
-        // Drifting background snowfall across all themes (behind cards & controls)
+        val currentScrollPx = scrollOffsetPx()
+        val wrapHeightPx = h + 32f
+
+        // Background snowfall across all themes (behind cards & controls), scrolling with page scroll
         snowflakes.forEach { flake ->
-            val progress = (flake.yOffset + snowCycle * flake.speedCycles) % 1f
-            val y = -16f + progress * (h + 32f)
+            val (y, progress) = computeSnowflakeWrappedY(
+                yOffset = flake.yOffset,
+                snowCycle = snowCycle,
+                speedCycles = flake.speedCycles,
+                scrollOffsetPx = currentScrollPx,
+                wrapHeightPx = wrapHeightPx,
+                scrollFactor = flake.scrollFactor,
+                topMarginPx = 16f
+            )
             val swayAngle = snowCycle * flake.swayCycles * 2f * PI.toFloat() + flake.phaseRad
             val x = (flake.xFraction * w + sin(swayAngle) * flake.swayAmpDp.dp.toPx())
                 .coerceIn(4f, w - 4f)
@@ -178,7 +210,8 @@ fun NewYearBackdropAura(
 }
 
 /**
- * Slim top non-touch-blocking animated fairy-light garland anchored neatly below the status bar.
+ * Slim top non-touch-blocking animated fairy-light garland pinned at the top edge,
+ * originating inside the status bar and draping softly below it.
  */
 @Composable
 fun NewYearOverlayLayer(
@@ -195,20 +228,28 @@ fun NewYearOverlayLayer(
         ),
         label = "garlandCycle"
     )
+    val density = LocalDensity.current
+    val statusTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+    val totalHeightDp = with(density) { statusTopPx.toDp() } + 16.dp
 
     Canvas(
-        modifier = modifier
-            .statusBarsPadding()
-            .height(34.dp)
+        modifier = modifier.height(totalHeightDp.coerceAtLeast(28.dp))
     ) {
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
 
+        val topOffsetPx = if (statusTopPx > 0f) {
+            (statusTopPx * 0.14f).coerceAtLeast(2.dp.toPx())
+        } else {
+            2.dp.toPx()
+        }
+        val sagMaxPx = (h - topOffsetPx - 7.dp.toPx()).coerceAtLeast(10.dp.toPx())
+
         drawFestiveGarland(
             width = w,
-            sagMaxPx = 18.dp.toPx(),
-            topOffsetPx = 3.dp.toPx(),
+            sagMaxPx = sagMaxPx,
+            topOffsetPx = topOffsetPx,
             bulbCount = 11,
             cycle = cycle,
             isDark = isDark
@@ -348,11 +389,10 @@ private fun DrawScope.drawFestiveGarland(
 }
 
 private fun sagProfile(t: Float, bulbCount: Int): Float {
-    // 2 gentle swags across the screen so the garland follows the curved edge gracefully
+    // Smooth scalloped arches pinned at topOffsetPx (inside the status bar) draping gently downward
     val swagCount = if (bulbCount <= 6) 2f else 3f
     val local = (t * swagCount) % 1f
-    val arch = sin(local * PI.toFloat()).coerceAtLeast(0f)
-    return 0.25f + 0.75f * arch
+    return sin(local * PI.toFloat()).coerceAtLeast(0f)
 }
 
 private fun DrawScope.drawSnowOrb(

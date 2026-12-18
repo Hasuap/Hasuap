@@ -477,6 +477,46 @@ class FirestoreRepository(private val db: FirebaseFirestore) : HasuapDataReposit
         }
     }
 
+    override suspend fun updateSubscription(sub: Subscription): Result<Unit> {
+        var path = "users/unauthenticated/subscriptions/${sub.id}"
+        return try {
+            val uid = requireUserId()
+            require(sub.id.isNotBlank()) { "Subscription ID required" }
+            require(sub.url.trim().length >= 8) { "Valid subscription URL required" }
+            val ref = subscriptionsCol(uid).document(sub.id)
+            path = ref.path
+            ref.update(sub.toDetailsUpdateMap()).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun setSubscriptionPaused(subscriptionId: String, paused: Boolean): Result<Unit> {
+        var path = "users/unauthenticated/subscriptions/$subscriptionId"
+        return try {
+            val uid = requireUserId()
+            require(subscriptionId.isNotBlank()) { "Subscription ID required" }
+            val ref = subscriptionsCol(uid).document(subscriptionId)
+            path = ref.path
+            ref.update(
+                mapOf(
+                    "paused" to paused,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun updateSubscriptionTelemetry(sub: Subscription): Result<Unit> {
         var path = "users/unauthenticated/subscriptions/${sub.id}"
         return try {

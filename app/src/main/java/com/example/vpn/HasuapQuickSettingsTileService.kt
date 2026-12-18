@@ -30,6 +30,8 @@ import com.example.model.Ipv6Mode
 import com.example.model.ProtocolType
 import com.example.model.RoutingRule
 import com.example.model.SelectionMode
+import com.example.model.Subscription
+import com.example.model.SubscriptionScopeFilter
 import com.example.model.TunnelSettings
 import com.example.model.VpnProfile
 import com.example.model.WarpMode
@@ -103,19 +105,24 @@ class HasuapQuickSettingsTileService : TileService() {
     }
 
     private fun handleTileClick() {
-        val state = HasuapVpnService.connectionState.value
-        if (state == ConnectionState.CONNECTED ||
-            state == ConnectionState.CONNECTING ||
-            state == ConnectionState.TESTING
-        ) {
-            HasuapVpnService.stop(applicationContext)
-            updateTileVisuals()
-            return
-        }
-
-        if (toggleJob?.isActive == true) return
-        toggleJob = tileScope.launch {
-            startTunnelFromTile()
+        when (HasuapVpnService.connectionState.value) {
+            ConnectionState.CONNECTED,
+            ConnectionState.CONNECTING,
+            ConnectionState.TESTING -> {
+                HasuapVpnService.stop(applicationContext)
+                updateTileVisuals()
+            }
+            ConnectionState.PAUSED -> {
+                HasuapVpnService.resume(applicationContext)
+                updateTileVisuals()
+            }
+            ConnectionState.DISCONNECTED,
+            ConnectionState.ERROR -> {
+                if (toggleJob?.isActive == true) return
+                toggleJob = tileScope.launch {
+                    startTunnelFromTile()
+                }
+            }
         }
     }
 
@@ -150,11 +157,21 @@ class HasuapQuickSettingsTileService : TileService() {
             } else {
                 snapshot.settings
             }
-            var nodeList: List<VpnProfile> = if (cloudRepo != null) {
+            val allNodes: List<VpnProfile> = if (cloudRepo != null) {
                 withTimeoutOrNull(2500L) { cloudRepo.observeProfiles().first() } ?: snapshot.profiles
             } else {
                 snapshot.profiles
             }
+            val subs: List<Subscription> = if (cloudRepo != null) {
+                withTimeoutOrNull(2500L) { cloudRepo.observeSubscriptions().first() } ?: snapshot.subscriptions
+            } else {
+                snapshot.subscriptions
+            }
+            var nodeList: List<VpnProfile> = SubscriptionScopeFilter.filterProfiles(
+                profiles = allNodes,
+                subscriptions = subs,
+                selectedSubscriptionId = localPrefs.selectedSubscriptionId
+            )
             val rules: List<RoutingRule> = if (cloudRepo != null) {
                 withTimeoutOrNull(2500L) { cloudRepo.observeRoutingRules().first() } ?: snapshot.routingRules
             } else {
@@ -367,6 +384,7 @@ class HasuapQuickSettingsTileService : TileService() {
             ConnectionState.CONNECTED,
             ConnectionState.CONNECTING,
             ConnectionState.TESTING -> Tile.STATE_ACTIVE
+            ConnectionState.PAUSED,
             ConnectionState.DISCONNECTED,
             ConnectionState.ERROR -> Tile.STATE_INACTIVE
         }
@@ -376,6 +394,7 @@ class HasuapQuickSettingsTileService : TileService() {
                 else getString(R.string.qs_tile_connected)
             }
             ConnectionState.CONNECTING, ConnectionState.TESTING -> getString(R.string.qs_tile_connecting)
+            ConnectionState.PAUSED -> getString(R.string.qs_tile_paused)
             ConnectionState.ERROR -> getString(R.string.qs_tile_error)
             ConnectionState.DISCONNECTED -> getString(R.string.qs_tile_disconnected)
         }

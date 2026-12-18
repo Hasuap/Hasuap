@@ -12,7 +12,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -85,11 +85,16 @@ fun HasuapTheme(
 
     val view = LocalView.current
     if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as? Activity)?.window ?: return@SideEffect
+        LaunchedEffect(view, useDark) {
+            val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
             val insetsController = WindowCompat.getInsetsController(window, view)
-            insetsController.isAppearanceLightStatusBars = !useDark
-            insetsController.isAppearanceLightNavigationBars = !useDark
+            val wantLight = !useDark
+            if (insetsController.isAppearanceLightStatusBars != wantLight) {
+                insetsController.isAppearanceLightStatusBars = wantLight
+            }
+            if (insetsController.isAppearanceLightNavigationBars != wantLight) {
+                insetsController.isAppearanceLightNavigationBars = wantLight
+            }
         }
     }
 

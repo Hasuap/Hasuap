@@ -81,6 +81,7 @@ service cloud.firestore {
       return data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
              data.url is string && data.url.size() >= 8 && data.url.size() <= 2048 &&
              data.autoUpdateHours is int && data.autoUpdateHours >= 0 && data.autoUpdateHours <= 720 &&
+             (!('paused' in data) || data.paused is bool) &&
              data.uploadBytes is int && data.uploadBytes >= 0 &&
              data.downloadBytes is int && data.downloadBytes >= 0 &&
              data.totalBytes is int && data.totalBytes >= 0 &&
@@ -249,7 +250,7 @@ service cloud.firestore {
                            'createdAt', 'updatedAt'
                          ]) &&
                          incoming().keys().hasOnly([
-                           'name', 'url', 'autoUpdateHours', 'uploadBytes', 'downloadBytes',
+                           'name', 'url', 'autoUpdateHours', 'paused', 'uploadBytes', 'downloadBytes',
                            'totalBytes', 'expireEpochSec', 'nodeCount', 'lastUpdatedEpochSec',
                            'createdAt', 'updatedAt'
                          ]) &&
@@ -265,9 +266,17 @@ service cloud.firestore {
                              'uploadBytes', 'downloadBytes', 'totalBytes', 'expireEpochSec',
                              'nodeCount', 'lastUpdatedEpochSec', 'updatedAt'
                            ]) ||
-                           // Action: Edit subscription details
+                           // Action: Pause / resume subscription
                            incoming().diff(existing()).affectedKeys().hasOnly([
-                             'name', 'url', 'autoUpdateHours', 'uploadBytes', 'downloadBytes',
+                             'paused', 'updatedAt'
+                           ]) ||
+                           // Action: Edit subscription details (name, url, interval)
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'name', 'url', 'autoUpdateHours', 'updatedAt'
+                           ]) ||
+                           // Action: Full mirror update
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'name', 'url', 'autoUpdateHours', 'paused', 'uploadBytes', 'downloadBytes',
                              'totalBytes', 'expireEpochSec', 'nodeCount', 'lastUpdatedEpochSec', 'updatedAt'
                            ])
                          );

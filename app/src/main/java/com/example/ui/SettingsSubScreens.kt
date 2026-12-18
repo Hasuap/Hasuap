@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.AcUnit
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Code
@@ -937,6 +938,7 @@ internal fun AppearanceSubScreen(
     onUpdateStealth: ((StealthKeepAliveConfig) -> StealthKeepAliveConfig) -> Unit,
     onSetRootVpnIconHidden: (Boolean) -> Unit,
     onOpenTileEditor: (TileEditorTab) -> Unit,
+    onRunSetupWizard: () -> Unit = {},
     onRequestAddSystemTile: (() -> Unit)? = null,
     onBack: () -> Unit,
     onNotify: (String) -> Unit,
@@ -1267,6 +1269,19 @@ internal fun AppearanceSubScreen(
                             onClick = { onRequestAddSystemTile?.invoke() },
                             testTag = "appearance_system_tile_row"
                         )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 54.dp, top = 4.dp, bottom = 4.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        )
+                        AppearanceActionRow(
+                            icon = Icons.Outlined.AutoAwesome,
+                            iconBg = MaterialTheme.colorScheme.tertiaryContainer,
+                            iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            title = strings.setupWizardReplayTitle,
+                            subtitle = strings.setupWizardReplayDesc,
+                            onClick = onRunSetupWizard,
+                            testTag = "appearance_run_wizard_row"
+                        )
                     }
                 }
 
@@ -1452,7 +1467,7 @@ private fun AppearanceSwitchRow(
 }
 
 @Composable
-private fun ThemePalettePreviewCard(
+internal fun ThemePalettePreviewCard(
     name: String,
     selected: Boolean,
     bgColor: Color,

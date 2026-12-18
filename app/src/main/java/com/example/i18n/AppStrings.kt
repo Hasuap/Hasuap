@@ -41,10 +41,15 @@ interface AppStrings {
     val statusTesting: String
     val statusConnecting: String
     val statusConnected: String
+    val statusPaused: String
     val statusControlPlane: String
     val statusError: String
     val tapToConnect: String
+    val tapToResume: String
     val tapToDisconnect: String
+    val pauseConnection: String
+    val resumeConnection: String
+    val disconnectConnection: String
     val autoSelectTitle: String
     val modeUrlTest: String
     val modeFallback: String
@@ -238,10 +243,25 @@ interface AppStrings {
     val copy: String
     val copied: String
     val addSubTitle: String
+    val editSubTitle: String
     val subNameLabel: String
     val subUrlLabel: String
     val subIntervalLabel: String
+    val subRefreshOnSave: String
     val fetchAndSave: String
+    val subAllActive: String
+    val subSelected: String
+    val subUse: String
+    val subPause: String
+    val subResume: String
+    val subPausedBadge: String
+    val subScopeSummary: String
+    val msgSubSelected: String
+    val msgAllSubsSelected: String
+    val msgSubPaused: String
+    val msgSubResumed: String
+    val msgSubSaved: String
+    val msgAllSubsPaused: String
     // Manual editor
     val editProfileTitle: String
     val newProfileTitle: String
@@ -440,6 +460,10 @@ interface AppStrings {
     val settingsGuideCatStealth: String
     val settingsGuideCatRouting: String
     val settingsGuideCatAppearance: String
+    val settingsGuideOpenGitHub: String
+    val settingsGuideGitHubShort: String
+    val settingsGuideGitHubBannerTitle: String
+    val settingsGuideGitHubBannerDesc: String
     val appearanceTilesSection: String
     val appearanceDashboardTilesTitle: String
     val appearanceDashboardTilesDesc: String
@@ -704,6 +728,7 @@ interface AppStrings {
     val msgServiceAutoPicked: String
     // GitHub & Update Checker (latest release tag only)
     val aboutGithubButton: String
+    val aboutGithubGuideButton: String
     val updateCheckButton: String
     val updateChecking: String
     val updateAvailableTitle: String
@@ -742,6 +767,24 @@ interface AppStrings {
     val autoPingMinSuffix: String
     val autoPingSummaryEvery: String
     val autoPingSummaryOff: String
+    // First-launch Setup Wizard
+    val setupWizardStepLabel: String
+    val setupWizardSkip: String
+    val setupWizardNext: String
+    val setupWizardBack: String
+    val setupWizardFinish: String
+    val setupWizardSkipAccount: String
+    val setupWizardWelcomeTitle: String
+    val setupWizardWelcomeDesc: String
+    val setupWizardLanguageHint: String
+    val setupWizardThemeTitle: String
+    val setupWizardThemeDesc: String
+    val setupWizardAccountTitle: String
+    val setupWizardAccountDesc: String
+    val setupWizardLocalTitle: String
+    val setupWizardLocalDesc: String
+    val setupWizardReplayTitle: String
+    val setupWizardReplayDesc: String
 }
 
 object RussianStrings : AppStrings {
@@ -764,10 +807,15 @@ object RussianStrings : AppStrings {
     override val statusTesting = "Поиск лучшего сервера…"
     override val statusConnecting = "Подключение…"
     override val statusConnected = "Защищено"
+    override val statusPaused = "На паузе"
     override val statusControlPlane = "TUN активен"
     override val statusError = "Ошибка"
     override val tapToConnect = "Нажмите для подключения"
+    override val tapToResume = "Нажмите, чтобы продолжить"
     override val tapToDisconnect = "Нажмите для отключения"
+    override val pauseConnection = "Пауза"
+    override val resumeConnection = "Продолжить"
+    override val disconnectConnection = "Отключить"
     override val autoSelectTitle = "Выбор сервера"
     override val modeUrlTest = "Самый быстрый"
     override val modeFallback = "Автовыбор"
@@ -957,10 +1005,25 @@ object RussianStrings : AppStrings {
     override val copy = "Копировать"
     override val copied = "Скопировано в буфер"
     override val addSubTitle = "Новая подписка"
+    override val editSubTitle = "Редактировать подписку"
     override val subNameLabel = "Название подписки"
     override val subUrlLabel = "HTTPS URL подписки"
     override val subIntervalLabel = "Автообновление (часов, 0 = вручную)"
+    override val subRefreshOnSave = "Обновить серверы после сохранения"
     override val fetchAndSave = "Загрузить и сохранить"
+    override val subAllActive = "Все активные"
+    override val subSelected = "Используется"
+    override val subUse = "Выбрать"
+    override val subPause = "Пауза"
+    override val subResume = "Возобновить"
+    override val subPausedBadge = "На паузе"
+    override val subScopeSummary = "Активная подписка"
+    override val msgSubSelected = "Активна подписка: %s"
+    override val msgAllSubsSelected = "Используются все активные подписки"
+    override val msgSubPaused = "Подписка «%s» на паузе"
+    override val msgSubResumed = "Подписка «%s» возобновлена"
+    override val msgSubSaved = "Подписка «%s» обновлена"
+    override val msgAllSubsPaused = "Все подписки на паузе — включите хотя бы одну"
     override val editProfileTitle = "Редактировать сервер"
     override val newProfileTitle = "Новый сервер"
     override val fieldName = "Название"
@@ -1172,6 +1235,10 @@ object RussianStrings : AppStrings {
     override val settingsGuideCatStealth = "Стелс и Root"
     override val settingsGuideCatRouting = "Маршруты и приложения"
     override val settingsGuideCatAppearance = "Внешний вид"
+    override val settingsGuideOpenGitHub = "Инструкция на GitHub"
+    override val settingsGuideGitHubShort = "На GitHub"
+    override val settingsGuideGitHubBannerTitle = "Полное руководство на GitHub"
+    override val settingsGuideGitHubBannerDesc = "Открыть docs/GUIDE_RU.md с разбором всех экранов, примеров и советов"
     override val signOut = "Выйти"
     override val deleteCloudData = "Очистить облачные данные"
     override val deleteCloudConfirmTitle = "Удалить все данные из облака?"
@@ -1407,6 +1474,7 @@ object RussianStrings : AppStrings {
     override val msgServiceAutoPicking = "Подбираем рабочий сервер для %s…"
     override val msgServiceAutoPicked = "Автовыбор (%s): %s · %d мс"
     override val aboutGithubButton = "GitHub • Hasuap/Hasuap"
+    override val aboutGithubGuideButton = "Подробная инструкция на GitHub"
     override val updateCheckButton = "Проверить обновления"
     override val updateChecking = "Проверяем последний релиз…"
     override val updateAvailableTitle = "Доступно обновление %s"
@@ -1443,6 +1511,23 @@ object RussianStrings : AppStrings {
     override val autoPingMinSuffix = "м"
     override val autoPingSummaryEvery = "пинг каждые %d мин"
     override val autoPingSummaryOff = "автопинг выкл"
+    override val setupWizardStepLabel = "Шаг %d из %d"
+    override val setupWizardSkip = "Пропустить"
+    override val setupWizardNext = "Далее"
+    override val setupWizardBack = "Назад"
+    override val setupWizardFinish = "Начать работу"
+    override val setupWizardSkipAccount = "Продолжить без аккаунта"
+    override val setupWizardWelcomeTitle = "Добро пожаловать в Hasuap"
+    override val setupWizardWelcomeDesc = "Выберите удобный язык интерфейса — всё обновится мгновенно."
+    override val setupWizardLanguageHint = "Язык можно переключить в любой момент в настройках внешнего вида."
+    override val setupWizardThemeTitle = "Оформление и тема"
+    override val setupWizardThemeDesc = "Подберите режим, палитру или праздничный новогодний слой — вид обновится прямо сейчас."
+    override val setupWizardAccountTitle = "Аккаунт и облако"
+    override val setupWizardAccountDesc = "Войдите через Google для синхронизации серверов, подписок и правил, либо работайте полностью локально."
+    override val setupWizardLocalTitle = "Локальный режим (без входа)"
+    override val setupWizardLocalDesc = "Данные остаются только на этом устройстве. Вы сможете войти в аккаунт позже."
+    override val setupWizardReplayTitle = "Запустить мастер настройки"
+    override val setupWizardReplayDesc = "Повторно выбрать язык, тему оформления и вход в аккаунт"
 }
 
 object EnglishStrings : AppStrings {
@@ -1465,10 +1550,15 @@ object EnglishStrings : AppStrings {
     override val statusTesting = "Selecting best server…"
     override val statusConnecting = "Connecting…"
     override val statusConnected = "Protected"
+    override val statusPaused = "Paused"
     override val statusControlPlane = "TUN Ready"
     override val statusError = "Error"
     override val tapToConnect = "Tap to connect"
+    override val tapToResume = "Tap to resume"
     override val tapToDisconnect = "Tap to disconnect"
+    override val pauseConnection = "Pause"
+    override val resumeConnection = "Resume"
+    override val disconnectConnection = "Disconnect"
     override val autoSelectTitle = "Server Selection"
     override val modeUrlTest = "Fastest"
     override val modeFallback = "Auto-select"
@@ -1658,10 +1748,25 @@ object EnglishStrings : AppStrings {
     override val copy = "Copy"
     override val copied = "Copied to clipboard"
     override val addSubTitle = "New Subscription"
+    override val editSubTitle = "Edit Subscription"
     override val subNameLabel = "Subscription name"
     override val subUrlLabel = "HTTPS Subscription URL"
     override val subIntervalLabel = "Auto-update (hours, 0 = manual)"
+    override val subRefreshOnSave = "Refresh servers after saving"
     override val fetchAndSave = "Fetch & Save"
+    override val subAllActive = "All active"
+    override val subSelected = "In use"
+    override val subUse = "Use"
+    override val subPause = "Pause"
+    override val subResume = "Resume"
+    override val subPausedBadge = "Paused"
+    override val subScopeSummary = "Active subscription"
+    override val msgSubSelected = "Active subscription: %s"
+    override val msgAllSubsSelected = "Using all active subscriptions"
+    override val msgSubPaused = "Subscription \"%s\" paused"
+    override val msgSubResumed = "Subscription \"%s\" resumed"
+    override val msgSubSaved = "Subscription \"%s\" saved"
+    override val msgAllSubsPaused = "All subscriptions are paused — resume at least one"
     override val editProfileTitle = "Edit Server"
     override val newProfileTitle = "New Server"
     override val fieldName = "Name"
@@ -1873,6 +1978,10 @@ object EnglishStrings : AppStrings {
     override val settingsGuideCatStealth = "Stealth & Root"
     override val settingsGuideCatRouting = "Routing & Apps"
     override val settingsGuideCatAppearance = "Appearance"
+    override val settingsGuideOpenGitHub = "GitHub Guide"
+    override val settingsGuideGitHubShort = "On GitHub"
+    override val settingsGuideGitHubBannerTitle = "Complete User Guide on GitHub"
+    override val settingsGuideGitHubBannerDesc = "Open docs/GUIDE_EN.md with every screen, option default, and walkthrough"
     override val signOut = "Sign Out"
     override val deleteCloudData = "Clear Cloud Data"
     override val deleteCloudConfirmTitle = "Delete all cloud data?"
@@ -2108,6 +2217,7 @@ object EnglishStrings : AppStrings {
     override val msgServiceAutoPicking = "Finding a working server for %s…"
     override val msgServiceAutoPicked = "Auto-selected (%s): %s · %d ms"
     override val aboutGithubButton = "GitHub • Hasuap/Hasuap"
+    override val aboutGithubGuideButton = "Full User Guide on GitHub"
     override val updateCheckButton = "Check for updates"
     override val updateChecking = "Checking latest release…"
     override val updateAvailableTitle = "Update available: %s"
@@ -2144,6 +2254,23 @@ object EnglishStrings : AppStrings {
     override val autoPingMinSuffix = "m"
     override val autoPingSummaryEvery = "ping every %d min"
     override val autoPingSummaryOff = "auto-ping off"
+    override val setupWizardStepLabel = "Step %d of %d"
+    override val setupWizardSkip = "Skip"
+    override val setupWizardNext = "Next"
+    override val setupWizardBack = "Back"
+    override val setupWizardFinish = "Get Started"
+    override val setupWizardSkipAccount = "Continue without account"
+    override val setupWizardWelcomeTitle = "Welcome to Hasuap"
+    override val setupWizardWelcomeDesc = "Pick your preferred language — the whole interface updates right away."
+    override val setupWizardLanguageHint = "You can switch the language anytime later in Appearance settings."
+    override val setupWizardThemeTitle = "Theme & Appearance"
+    override val setupWizardThemeDesc = "Choose brightness, color palette, or the festive New Year overlay with live preview."
+    override val setupWizardAccountTitle = "Account & Cloud Sync"
+    override val setupWizardAccountDesc = "Sign in with Google to sync servers, subscriptions, and rules across devices, or stay 100% local."
+    override val setupWizardLocalTitle = "Local mode (signed out)"
+    override val setupWizardLocalDesc = "Everything stays strictly on this device. You can sign in later anytime."
+    override val setupWizardReplayTitle = "Run Setup Wizard"
+    override val setupWizardReplayDesc = "Re-pick interface language, theme palette, and account sign-in"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

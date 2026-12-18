@@ -182,6 +182,12 @@ class LocalFirstSyncRepository(
     override suspend fun addSubscription(sub: Subscription): Result<String> =
         mutateLocalAndPush { local.addSubscription(sub) }
 
+    override suspend fun updateSubscription(sub: Subscription): Result<Unit> =
+        mutateLocalAndPush { local.updateSubscription(sub) }
+
+    override suspend fun setSubscriptionPaused(subscriptionId: String, paused: Boolean): Result<Unit> =
+        mutateLocalAndPush { local.setSubscriptionPaused(subscriptionId, paused) }
+
     override suspend fun updateSubscriptionTelemetry(sub: Subscription): Result<Unit> =
         mutateLocalAndPush { local.updateSubscriptionTelemetry(sub) }
 

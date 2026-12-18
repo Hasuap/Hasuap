@@ -55,6 +55,7 @@
         "name": { "type": "string", "description": "Subscription display title." },
         "url": { "type": "string", "description": "HTTPS subscription source URL." },
         "autoUpdateHours": { "type": "integer", "description": "Auto-refresh interval in hours (0 = manual)." },
+        "paused": { "type": "boolean", "description": "Whether subscription nodes are paused and excluded from active pools." },
         "uploadBytes": { "type": "integer", "description": "Reported upload traffic bytes." },
         "downloadBytes": { "type": "integer", "description": "Reported download traffic bytes." },
         "totalBytes": { "type": "integer", "description": "Reported traffic quota bytes." },

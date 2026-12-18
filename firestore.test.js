@@ -54,6 +54,7 @@ function makeValidSubscription(ts = pastDate(5000)) {
     name: "Primary Pool",
     url: "https://sub.example.net/api/v1/client/subscribe?token=abc",
     autoUpdateHours: 12,
+    paused: false,
     uploadBytes: 1024,
     downloadBytes: 2048,
     totalBytes: 107374182400,
@@ -338,6 +339,49 @@ test("Subscriptions & RoutingRules: owner CRUD & cross-user denial", async () =>
       nodeCount: 12,
       lastUpdatedEpochSec: 1710000000,
       updatedAt: pastDate(1000),
+    })
+  );
+  // Partial update: pause / resume subscription
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/subscriptions/sub_1`).update({
+      paused: true,
+      updatedAt: pastDate(900),
+    })
+  );
+  // Partial update: edit subscription details
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/subscriptions/sub_1`).update({
+      name: "Renamed Pool",
+      url: "https://sub.example.net/api/v2/subscribe?token=xyz",
+      autoUpdateHours: 24,
+      updatedAt: pastDate(800),
+    })
+  );
+  // Reject non-boolean paused or invalid URL
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}/subscriptions/sub_1`).update({
+      paused: "yes",
+      updatedAt: pastDate(700),
+    })
+  );
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}/subscriptions/sub_1`).update({
+      name: "Bad",
+      url: "http",
+      autoUpdateHours: 12,
+      updatedAt: pastDate(700),
+    })
+  );
+  // Legacy subscription document without paused can be paused cleanly
+  const legacySub = makeValidSubscription();
+  delete legacySub.paused;
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(`users/${ALICE_UID}/subscriptions/sub_legacy`).set(legacySub);
+  });
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/subscriptions/sub_legacy`).update({
+      paused: true,
+      updatedAt: pastDate(600),
     })
   );
   await assertFails(bobDb.collection(`users/${ALICE_UID}/subscriptions`).get());

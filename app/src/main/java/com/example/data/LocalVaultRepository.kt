@@ -310,6 +310,31 @@ class LocalVaultRepository private constructor(vaultDir: File) : HasuapDataRepos
         snap.copy(subscriptions = snap.subscriptions + clean) to id
     }
 
+    override suspend fun updateSubscription(sub: Subscription): Result<Unit> = mutate { snap ->
+        require(sub.id.isNotBlank()) { "Subscription ID required" }
+        require(sub.url.trim().length >= 8) { "Valid subscription URL required" }
+        snap.copy(
+            subscriptions = snap.subscriptions.map { existing ->
+                if (existing.id == sub.id) {
+                    existing.copy(
+                        name = sub.name.trim().ifEmpty { existing.name.ifBlank { "Subscription" } }.take(160),
+                        url = sub.url.trim().take(2048),
+                        autoUpdateHours = sub.autoUpdateHours.coerceIn(0, 720)
+                    )
+                } else existing
+            }
+        ) to Unit
+    }
+
+    override suspend fun setSubscriptionPaused(subscriptionId: String, paused: Boolean): Result<Unit> = mutate { snap ->
+        require(subscriptionId.isNotBlank()) { "Subscription ID required" }
+        snap.copy(
+            subscriptions = snap.subscriptions.map { existing ->
+                if (existing.id == subscriptionId) existing.copy(paused = paused) else existing
+            }
+        ) to Unit
+    }
+
     override suspend fun updateSubscriptionTelemetry(sub: Subscription): Result<Unit> = mutate { snap ->
         require(sub.id.isNotBlank())
         snap.copy(
@@ -537,6 +562,7 @@ class LocalVaultRepository private constructor(vaultDir: File) : HasuapDataRepos
         put("name", s.name)
         put("url", s.url)
         put("autoUpdateHours", s.autoUpdateHours)
+        put("paused", s.paused)
         put("uploadBytes", s.uploadBytes)
         put("downloadBytes", s.downloadBytes)
         put("totalBytes", s.totalBytes)
@@ -557,6 +583,7 @@ class LocalVaultRepository private constructor(vaultDir: File) : HasuapDataRepos
                     name = o.optString("name").ifBlank { "Subscription" },
                     url = url,
                     autoUpdateHours = o.optInt("autoUpdateHours", 12),
+                    paused = o.optBoolean("paused", false),
                     uploadBytes = o.optLong("uploadBytes", 0L),
                     downloadBytes = o.optLong("downloadBytes", 0L),
                     totalBytes = o.optLong("totalBytes", 0L),

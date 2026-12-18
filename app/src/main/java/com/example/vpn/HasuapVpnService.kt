@@ -83,6 +83,7 @@ class HasuapVpnService : VpnService() {
 
     private val watchdogTrigger = Channel<Unit>(Channel.CONFLATED)
     private val dropEvaluator = ConnectionDropEvaluator()
+    private val trafficDropDetector = TrafficDropDetector()
     private val activePhysicalNetworks = HashSet<String>()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -194,6 +195,14 @@ class HasuapVpnService : VpnService() {
                 stopTunnelAsync()
                 return START_NOT_STICKY
             }
+            ACTION_PAUSE -> {
+                pauseTunnelAsync()
+                return START_NOT_STICKY
+            }
+            ACTION_RESUME -> {
+                resumeTunnelFromPause(startId)
+                return START_NOT_STICKY
+            }
             ACTION_UPDATE_RUNTIME_OPTIONS -> {
                 val discreet = intent.getBooleanExtra(EXTRA_DISCREET_NOTIFICATION, currentDiscreetNotification)
                 val holdWl = intent.getBooleanExtra(EXTRA_HOLD_WAKELOCK, currentHoldWakeLock)
@@ -234,9 +243,12 @@ class HasuapVpnService : VpnService() {
 
                 SingBoxCoreBridge.applyMemoryLimit(memLimit)
                 if (_connectionState.value == ConnectionState.CONNECTED ||
-                    _connectionState.value == ConnectionState.CONNECTING
+                    _connectionState.value == ConnectionState.CONNECTING ||
+                    _connectionState.value == ConnectionState.PAUSED
                 ) {
-                    syncWakeLock(holdWl)
+                    if (_connectionState.value != ConnectionState.PAUSED) {
+                        syncWakeLock(holdWl)
+                    }
                     ensureNotificationChannels()
                     promoteToForeground(currentNodeName, _coreStatus.value)
                     if (_connectionState.value == ConnectionState.CONNECTED) {
@@ -621,6 +633,7 @@ class HasuapVpnService : VpnService() {
                 lastMixedReady = mixedReady
                 connectedAtMs = System.currentTimeMillis()
                 dropEvaluator.resetSession()
+                trafficDropDetector.reset()
                 _mixedProxyActive.value = mixedReady
                 _activeTunnelMode.value = tunnelMode
                 _activeMixedPort.value = mixedPort
@@ -1030,6 +1043,91 @@ class HasuapVpnService : VpnService() {
         runCatching { stopSelf() }
     }
 
+    private fun pauseTunnelAsync() {
+        val state = _connectionState.value
+        if (state != ConnectionState.CONNECTED && state != ConnectionState.CONNECTING) {
+            if (state == ConnectionState.PAUSED) {
+                ensureNotificationChannels()
+                promoteToForeground(currentNodeName, _coreStatus.value)
+            }
+            return
+        }
+        val pauseGen = connectGeneration.incrementAndGet()
+        val previousJob = tunnelJob
+        watchdogJob?.cancel()
+        watchdogJob = null
+        ruleSetSyncJob?.cancel()
+        ruleSetSyncJob = null
+        statsJob?.cancel()
+        statsJob = null
+
+        _connectionState.value = ConnectionState.PAUSED
+        _healthState.value = TunnelHealthState.IDLE
+        _traffic.value = TrafficSnapshot()
+        lastSecondRxBytes = 0L
+        dropEvaluator.resetAll()
+        releaseWakeLock()
+        HasuapQuickSettingsTileService.requestTileUpdate(applicationContext)
+        ensureNotificationChannels()
+        promoteToForeground(currentNodeName, _coreStatus.value)
+        LiveLogBuffer.i("VpnService", "Tunnel paused [$currentNodeName]")
+
+        tunnelJob = serviceScope.launch {
+            previousJob?.cancel()
+            runCatching { previousJob?.join() }
+            if (pauseGen != connectGeneration.get()) return@launch
+            if (appliedRootGlobalProxy) {
+                RootSystemHelper.clearGlobalHttpProxyBlocking()
+                appliedRootGlobalProxy = false
+            }
+            resetCoreAndPlatform(stopXray = true)
+        }
+    }
+
+    private fun resumeTunnelFromPause(startId: Int) {
+        if (lastConfigJson.isBlank()) {
+            ensureNotificationChannels()
+            promoteToForeground(currentNodeName, _coreStatus.value)
+            _connectionState.value = ConnectionState.DISCONNECTED
+            HasuapQuickSettingsTileService.requestTileUpdate(applicationContext)
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            runCatching { stopSelf(startId) }
+            return
+        }
+        val engineStatus = SingBoxCoreBridge.detectStatus()
+        _coreStatus.value = engineStatus
+        _activeTunnelMode.value = currentTunnelMode
+        _activeMixedPort.value = currentMixedPort
+        _healthState.value = TunnelHealthState.IDLE
+        _lastError.value = null
+        _connectionState.value = ConnectionState.CONNECTING
+        _activeNodeLabel.value = currentNodeName
+        HasuapQuickSettingsTileService.requestTileUpdate(applicationContext)
+
+        ensureNotificationChannels()
+        if (!promoteToForeground(currentNodeName, engineStatus)) {
+            _lastError.value = "Foreground service start blocked by system"
+            _connectionState.value = ConnectionState.ERROR
+            HasuapQuickSettingsTileService.requestTileUpdate(applicationContext)
+            runCatching { stopSelf(startId) }
+            return
+        }
+        startTunnelAsync(
+            nodeName = currentNodeName,
+            configJson = lastConfigJson,
+            fallbackConfigJson = lastFallbackConfigJson,
+            mtu = currentMtu,
+            splitMode = lastSplitMode,
+            ruleSetSpecs = lastRuleSetSpecs,
+            xrayConfigJson = lastXrayConfigJson,
+            xrayReadyPort = lastXrayReadyPort,
+            xrayNodeCount = lastXrayNodeCount,
+            tunnelMode = currentTunnelMode,
+            mixedPort = currentMixedPort,
+            forceFreshCore = true
+        )
+    }
+
     private fun stopTunnelAsync() {
         val stopGen = connectGeneration.incrementAndGet()
         val previousJob = tunnelJob
@@ -1080,6 +1178,7 @@ class HasuapVpnService : VpnService() {
 
     private fun startTrafficPolling() {
         statsJob?.cancel()
+        trafficDropDetector.reset()
         val connectedSince = System.currentTimeMillis()
         val (baseRx, baseTx) = readProxyBytes()
         var prevRx = baseRx
@@ -1102,6 +1201,20 @@ class HasuapVpnService : VpnService() {
                 txHist.removeFirst(); txHist.addLast(dTx)
                 lastSecondRxBytes = dRx
 
+                val nowMs = System.currentTimeMillis()
+                if (_connectionState.value == ConnectionState.CONNECTED &&
+                    currentAutoDetectDrop &&
+                    lastMixedReady &&
+                    _healthState.value != TunnelHealthState.CHECKING &&
+                    _healthState.value != TunnelHealthState.RECOVERING &&
+                    (synchronized(netLock) { physicalNetworkUp }) &&
+                    !dropEvaluator.isInWarmup(connectedAtMs, nowMs) &&
+                    trafficDropDetector.onSample(dRx, nowMs)
+                ) {
+                    LiveLogBuffer.w("Watchdog", "Traffic dropped sharply — running immediate tunnel health probe")
+                    watchdogTrigger.trySend(Unit)
+                }
+
                 _traffic.value = TrafficSnapshot(
                     rxBytesTotal = (nowRx - baseRx).coerceAtLeast(0L),
                     txBytesTotal = (nowTx - baseTx).coerceAtLeast(0L),
@@ -1123,7 +1236,8 @@ class HasuapVpnService : VpnService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val active = _connectionState.value == ConnectionState.CONNECTED ||
-            _connectionState.value == ConnectionState.CONNECTING
+            _connectionState.value == ConnectionState.CONNECTING ||
+            _connectionState.value == ConnectionState.PAUSED
         if (active && currentKeepAliveOnSwipe) {
             LiveLogBuffer.d("KeepAlive", "Task swiped away — keeping foreground tunnel alive")
             runCatching { promoteToForeground(currentNodeName, _coreStatus.value) }
@@ -1200,6 +1314,30 @@ class HasuapVpnService : VpnService() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
+            val isPaused = _connectionState.value == ConnectionState.PAUSED
+            val pauseIntent = PendingIntent.getService(
+                this,
+                3,
+                Intent(this, HasuapVpnService::class.java).setAction(ACTION_PAUSE),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val resumeIntentRaw = Intent(this, HasuapVpnService::class.java).setAction(ACTION_RESUME)
+            val resumeIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                PendingIntent.getForegroundService(
+                    this,
+                    4,
+                    resumeIntentRaw,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            } else {
+                PendingIntent.getService(
+                    this,
+                    4,
+                    resumeIntentRaw,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+
             if (currentDiscreetNotification) {
                 return@runCatching NotificationCompat.Builder(this, SILENT_CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_vpn_notification)
@@ -1215,6 +1353,7 @@ class HasuapVpnService : VpnService() {
             }
 
             val text = when {
+                isPaused -> getString(R.string.vpn_notification_paused, nodeName)
                 currentTunnelMode == TunnelMode.PROXY -> {
                     val host = if (currentAllowLan) "0.0.0.0" else "127.0.0.1"
                     getString(R.string.vpn_notification_proxy, host, currentMixedPort, nodeName)
@@ -1224,13 +1363,19 @@ class HasuapVpnService : VpnService() {
                 else ->
                     getString(R.string.vpn_notification_control_plane, nodeName)
             }
-            NotificationCompat.Builder(this, CHANNEL_ID)
+            val builder = NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_vpn_notification)
                 .setContentTitle(getString(R.string.app_name))
                 .setContentText(text)
                 .setOngoing(true)
                 .setCategory(NotificationCompat.CATEGORY_SERVICE)
                 .setContentIntent(openIntent)
+            if (isPaused) {
+                builder.addAction(0, getString(R.string.vpn_notification_resume), resumeIntent)
+            } else {
+                builder.addAction(0, getString(R.string.vpn_notification_pause), pauseIntent)
+            }
+            builder
                 .addAction(0, getString(R.string.vpn_notification_disconnect), disconnectIntent)
                 .build()
         }.getOrElse {
@@ -1252,6 +1397,8 @@ class HasuapVpnService : VpnService() {
         private const val DEFAULT_FALLBACK_PROBE_ENDPOINT = "https://cp.cloudflare.com/generate_204"
 
         const val ACTION_CONNECT = "com.example.vpn.ACTION_CONNECT"
+        const val ACTION_PAUSE = "com.example.vpn.ACTION_PAUSE"
+        const val ACTION_RESUME = "com.example.vpn.ACTION_RESUME"
         const val ACTION_DISCONNECT = "com.example.vpn.ACTION_DISCONNECT"
         const val ACTION_UPDATE_RUNTIME_OPTIONS = "com.example.vpn.ACTION_UPDATE_RUNTIME_OPTIONS"
         const val EXTRA_NODE_NAME = "extra_node_name"
@@ -1326,7 +1473,9 @@ class HasuapVpnService : VpnService() {
         }
 
         fun resetToDisconnected() {
-            if (_connectionState.value != ConnectionState.CONNECTED) {
+            if (_connectionState.value != ConnectionState.CONNECTED &&
+                _connectionState.value != ConnectionState.PAUSED
+            ) {
                 _connectionState.value = ConnectionState.DISCONNECTED
             }
         }
@@ -1461,7 +1610,10 @@ class HasuapVpnService : VpnService() {
             splitPackages: List<String>? = null
         ) {
             val state = _connectionState.value
-            if (state != ConnectionState.CONNECTED && state != ConnectionState.CONNECTING) {
+            if (state != ConnectionState.CONNECTED &&
+                state != ConnectionState.CONNECTING &&
+                state != ConnectionState.PAUSED
+            ) {
                 SingBoxCoreBridge.applyMemoryLimit(stealth.coreMemoryLimit)
                 return
             }
@@ -1484,6 +1636,35 @@ class HasuapVpnService : VpnService() {
                 }
             }
             runCatching { context.startService(intent) }
+        }
+
+        fun pause(context: Context) {
+            val state = _connectionState.value
+            if (state != ConnectionState.CONNECTED && state != ConnectionState.CONNECTING) return
+            val intent = Intent(context, HasuapVpnService::class.java).apply {
+                action = ACTION_PAUSE
+            }
+            runCatching {
+                context.startService(intent)
+            }.onFailure { err ->
+                LiveLogBuffer.w("VpnService", "pause intent skipped: ${err.message}")
+            }
+        }
+
+        fun resume(context: Context) {
+            if (_connectionState.value != ConnectionState.PAUSED) return
+            val intent = Intent(context, HasuapVpnService::class.java).apply {
+                action = ACTION_RESUME
+            }
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            }.onFailure { err ->
+                LiveLogBuffer.w("VpnService", "resume intent skipped: ${err.message}")
+            }
         }
 
         fun stop(context: Context) {

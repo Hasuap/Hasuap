@@ -230,6 +230,7 @@ internal fun resolveQuickTilePresentation(
             ConnectionState.CONNECTED -> strings.statusConnected
             ConnectionState.CONNECTING -> strings.statusConnecting
             ConnectionState.TESTING -> strings.statusTesting
+            ConnectionState.PAUSED -> strings.statusPaused
             ConnectionState.ERROR -> strings.statusError
             ConnectionState.DISCONNECTED -> strings.tilesStateOff
         }

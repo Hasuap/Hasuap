@@ -208,6 +208,7 @@ fun SettingsScreen(
     onRegisterWarp: () -> Unit = {},
     onScanWarpEndpoints: () -> Unit = {},
     onSaveWarpAsNode: () -> Unit = {},
+    onRunSetupWizard: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var section by remember { mutableStateOf(SettingsSection.MAIN) }
@@ -362,6 +363,7 @@ fun SettingsScreen(
                 onUpdateStealth = onUpdateStealth,
                 onSetRootVpnIconHidden = onSetRootVpnIconHidden,
                 onOpenTileEditor = onOpenTileEditor,
+                onRunSetupWizard = onRunSetupWizard,
                 onRequestAddSystemTile = {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         HasuapQuickSettingsTileService.requestAddSystemTile(screenContext) { outcome ->
@@ -561,6 +563,7 @@ private fun MainSettingsHub(
                         onClick = { openBrowser(AppUpdateChecker.GITHUB_REPO_URL) },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .testTag("about_github_button")
                     ) {
                         Icon(
@@ -570,6 +573,27 @@ private fun MainSettingsHub(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(strings.aboutGithubButton)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            openBrowser(
+                                AppUpdateChecker.githubGuideUrl(
+                                    isRussian = strings.lang == com.example.i18n.AppLanguage.RU
+                                )
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("about_github_guide_button")
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.MenuBook,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(strings.aboutGithubGuideButton)
                     }
                     FilledTonalButton(
                         onClick = onCheckForUpdates,

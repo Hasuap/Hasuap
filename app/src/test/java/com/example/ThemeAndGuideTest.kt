@@ -1,17 +1,20 @@
 package com.example
 
 import androidx.compose.ui.graphics.Color
+import com.example.core.AppUpdateChecker
 import com.example.i18n.AppLanguage
 import com.example.ui.SettingsGuideCatalog
 import com.example.ui.SettingsGuideCategory
 import com.example.ui.SettingsSection
 import com.example.ui.theme.AppThemePalette
+import com.example.ui.theme.computeSnowflakeWrappedY
 import com.example.ui.theme.spec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class ThemeAndGuideTest {
 
@@ -175,6 +178,144 @@ class ThemeAndGuideTest {
                 assertTrue("${palette.name} $mode onPrimaryContainer contrast", contrast(scheme.onPrimaryContainer, primaryCtrBg) >= 4.5)
                 assertTrue("${palette.name} $mode onSecondaryContainer contrast", contrast(scheme.onSecondaryContainer, secondaryCtrBg) >= 4.5)
             }
+        }
+    }
+
+    @Test
+    fun `new year snow shifts upward when scrolling down and wraps seamlessly`() {
+        val wrapH = 1000f
+        val (y0, p0) = computeSnowflakeWrappedY(
+            yOffset = 0.5f,
+            snowCycle = 0f,
+            speedCycles = 1,
+            scrollOffsetPx = 0f,
+            wrapHeightPx = wrapH,
+            scrollFactor = 1f,
+            topMarginPx = 16f
+        )
+        assertEquals(484f, y0, 0.01f)
+        assertEquals(0.5f, p0, 0.001f)
+
+        // Scrolling down 200px moves snowflake upward by 200px
+        val (yDown, pDown) = computeSnowflakeWrappedY(
+            yOffset = 0.5f,
+            snowCycle = 0f,
+            speedCycles = 1,
+            scrollOffsetPx = 200f,
+            wrapHeightPx = wrapH,
+            scrollFactor = 1f,
+            topMarginPx = 16f
+        )
+        assertEquals(284f, yDown, 0.01f)
+        assertEquals(0.3f, pDown, 0.001f)
+
+        // Scrolling past top wraps cleanly to bottom instead of negative out-of-bounds
+        val (yWrapped, pWrapped) = computeSnowflakeWrappedY(
+            yOffset = 0.5f,
+            snowCycle = 0f,
+            speedCycles = 1,
+            scrollOffsetPx = 650f,
+            wrapHeightPx = wrapH,
+            scrollFactor = 1f,
+            topMarginPx = 16f
+        )
+        assertEquals(834f, yWrapped, 0.01f)
+        assertEquals(0.85f, pWrapped, 0.001f)
+
+        // Scrolling back up moves snowflake downward smoothly
+        val (yUp, pUp) = computeSnowflakeWrappedY(
+            yOffset = 0.5f,
+            snowCycle = 0f,
+            speedCycles = 1,
+            scrollOffsetPx = -150f,
+            wrapHeightPx = wrapH,
+            scrollFactor = 1f,
+            topMarginPx = 16f
+        )
+        assertEquals(634f, yUp, 0.01f)
+        assertEquals(0.65f, pUp, 0.001f)
+    }
+
+    @Test
+    fun `every settings guide entry has valid github doc anchor matching repository docs`() {
+        fun resolveDoc(name: String): File {
+            val fromRoot = File("docs/$name")
+            return if (fromRoot.exists()) fromRoot else File("../docs/$name")
+        }
+
+        fun toGitHubSlug(heading: String): String {
+            return heading.trim().lowercase().mapNotNull { ch ->
+                when {
+                    ch.isLetterOrDigit() || ch == '-' -> ch
+                    ch == ' ' -> '-'
+                    else -> null
+                }
+            }.joinToString("")
+        }
+
+        listOf(
+            AppLanguage.RU to "GUIDE_RU.md",
+            AppLanguage.EN to "GUIDE_EN.md"
+        ).forEach { (lang, fileName) ->
+            val file = resolveDoc(fileName)
+            assertTrue("Missing documentation file: ${file.path}", file.exists())
+            val slugs = file.readLines()
+                .filter { it.startsWith("### ") }
+                .map { toGitHubSlug(it.removePrefix("### ")) }
+                .toSet()
+
+            val entries = SettingsGuideCatalog.entries(lang)
+            entries.forEach { entry ->
+                assertFalse("docAnchor missing for ${entry.id} ($lang)", entry.docAnchor.isBlank())
+                assertTrue(
+                    "Anchor '${entry.docAnchor}' for ${entry.id} not found in $fileName headings: $slugs",
+                    entry.docAnchor in slugs
+                )
+                val fullUrl = AppUpdateChecker.githubGuideUrl(
+                    isRussian = lang == AppLanguage.RU,
+                    anchor = entry.docAnchor
+                )
+                val expectedBase = if (lang == AppLanguage.RU) {
+                    AppUpdateChecker.GITHUB_GUIDE_RU_URL
+                } else {
+                    AppUpdateChecker.GITHUB_GUIDE_EN_URL
+                }
+                assertEquals("$expectedBase#${entry.docAnchor}", fullUrl)
+            }
+        }
+    }
+
+    @Test
+    fun `setup wizard strings are populated in RU and EN and setup defaults incomplete`() {
+        val defaultPrefs = com.example.data.LocalAppPrefs()
+        assertFalse(defaultPrefs.setupCompleted)
+
+        AppLanguage.entries.forEach { lang ->
+            val strings = com.example.i18n.stringsFor(lang)
+            val wizardStrings = listOf(
+                strings.setupWizardStepLabel,
+                strings.setupWizardSkip,
+                strings.setupWizardNext,
+                strings.setupWizardBack,
+                strings.setupWizardFinish,
+                strings.setupWizardSkipAccount,
+                strings.setupWizardWelcomeTitle,
+                strings.setupWizardWelcomeDesc,
+                strings.setupWizardLanguageHint,
+                strings.setupWizardThemeTitle,
+                strings.setupWizardThemeDesc,
+                strings.setupWizardAccountTitle,
+                strings.setupWizardAccountDesc,
+                strings.setupWizardLocalTitle,
+                strings.setupWizardLocalDesc,
+                strings.setupWizardReplayTitle,
+                strings.setupWizardReplayDesc
+            )
+            wizardStrings.forEach { value ->
+                assertFalse("Setup wizard string should not be blank in $lang", value.isBlank())
+            }
+            val formattedStep = String.format(strings.setupWizardStepLabel, 2, 3)
+            assertTrue(formattedStep.contains("2") && formattedStep.contains("3"))
         }
     }
 }
